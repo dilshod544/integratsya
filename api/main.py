@@ -430,7 +430,9 @@ async def auth_gate(request: Request, call_next):
 
     # Логин всегда публичный; change-password — только для уже вошедших
     # (проверяется ниже) или при must_change.
-    if path in {"/api/auth/login", "/api/health", "/dashboard/login.html"}:
+    if path in {"/api/auth/login", "/api/health", "/dashboard/login.html"} or path.startswith(
+        "/dashboard/img/login-atm-hero"
+    ) or path.startswith("/dashboard/img/sqb-mark"):
         return sec.apply_security_headers(await call_next(request), path)
 
     is_api = path.startswith("/api/")

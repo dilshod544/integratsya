@@ -3,292 +3,491 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Вход — Cash Management AI</title>
+<title>Вход — Cash Management AI · SQB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --bg: #0b0f19;
-    --surface: rgba(22, 30, 49, 0.78);
-    --border: rgba(255, 255, 255, 0.10);
-    --text: #f3f4f6;
-    --muted: #9ca3af;
-    --blue: #3b82f6;
-    --blue-2: #2563eb;
-    --green: #10b981;
-    --danger: #f87171;
+    --form-bg: #151922;
+    --field: #1c2230;
+    --border: rgba(255, 255, 255, 0.08);
+    --text: #f4f6fb;
+    --muted: #8b93a7;
+    --blue: #2f6bff;
+    --blue-hover: #4580ff;
     --ok: #34d399;
-    --field: rgba(11, 15, 25, 0.72);
-    --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.45);
+    --danger: #f87171;
   }
 
   html, body { height: 100%; }
   body {
     min-height: 100vh;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
     color: var(--text);
-    background: radial-gradient(circle at 12% 18%, #101830 0%, var(--bg) 90%);
+    background: #0b0d12;
+  }
+
+  .shell {
+    min-height: 100vh;
     display: grid;
-    place-items: center;
-    padding: 28px 18px;
-    overflow-x: hidden;
-  }
-
-  /* Soft dashboard-style glows */
-  .glow {
-    position: fixed;
-    border-radius: 50%;
-    filter: blur(120px);
-    pointer-events: none;
-    z-index: 0;
-  }
-  .glow.a {
-    width: 520px; height: 520px;
-    background: #1d4ed8;
-    top: -180px; left: -140px;
-    opacity: .38;
-    animation: glowDrift 16s ease-in-out infinite;
-  }
-  .glow.b {
-    width: 460px; height: 460px;
-    background: #047857;
-    bottom: -180px; right: -120px;
-    opacity: .32;
-    animation: glowDrift 20s ease-in-out infinite reverse;
-  }
-  .glow.c {
-    width: 280px; height: 280px;
-    background: #2563eb;
-    top: 42%; right: 18%;
-    opacity: .14;
-    animation: glowDrift 22s 2s ease-in-out infinite;
-  }
-  @keyframes glowDrift {
-    0%, 100% { transform: translate(0, 0) scale(1); }
-    50% { transform: translate(36px, 28px) scale(1.08); }
-  }
-
-  .stage {
+    grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.9fr);
     position: relative;
-    z-index: 1;
-    width: min(520px, 100%);
-    animation: rise .7s cubic-bezier(.22, 1, .36, 1) both;
   }
-  @keyframes rise {
-    from { opacity: 0; transform: translateY(18px); }
+
+  /* ── Left hero ──────────────────────────────────────── */
+  .visual {
+    position: relative;
+    overflow: hidden;
+    background: #0a0c12;
+  }
+
+  .visual-photo {
+    position: absolute;
+    inset: -2%;
+    background: url("/dashboard/img/login-atm-hero.jpg") center / cover no-repeat;
+    filter: saturate(1.15) contrast(1.08) brightness(1.02);
+    transform: scale(1.06);
+    animation: heroDrift 18s ease-in-out infinite alternate;
+  }
+  @keyframes heroDrift {
+    from { transform: scale(1.06) translate(0, 0); }
+    to { transform: scale(1.12) translate(-2%, 1.5%); }
+  }
+
+  .visual-veil {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(90deg, rgba(8, 10, 16, 0.2) 0%, transparent 40%, rgba(21, 25, 34, 0.45) 78%, #151922 100%),
+      linear-gradient(180deg, rgba(8, 10, 16, 0.35) 0%, transparent 28%, transparent 72%, rgba(8, 10, 16, 0.45) 100%),
+      radial-gradient(ellipse 70% 55% at 32% 48%, rgba(47, 107, 255, 0.28), transparent 68%);
+    pointer-events: none;
+  }
+
+  .visual-pulse {
+    position: absolute;
+    width: 48%;
+    height: 48%;
+    left: 14%;
+    top: 24%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(47, 107, 255, 0.35), transparent 68%);
+    filter: blur(48px);
+    animation: pulseGlow 4.2s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .visual-pulse.cyan {
+    width: 36%;
+    height: 36%;
+    left: 42%;
+    top: 38%;
+    background: radial-gradient(circle, rgba(34, 211, 238, 0.28), transparent 70%);
+    animation-delay: 1.4s;
+    animation-duration: 5.5s;
+  }
+  @keyframes pulseGlow {
+    0%, 100% { opacity: 0.4; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.18); }
+  }
+
+  .scan {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      108deg,
+      transparent 38%,
+      rgba(96, 165, 250, 0.1) 47%,
+      rgba(34, 211, 238, 0.18) 50%,
+      rgba(96, 165, 250, 0.1) 53%,
+      transparent 62%
+    );
+    background-size: 240% 100%;
+    animation: scanMove 5.5s ease-in-out infinite;
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  @keyframes scanMove {
+    0%, 100% { background-position: 110% 0; }
+    50% { background-position: -10% 0; }
+  }
+
+  .sparks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .spark {
+    position: absolute;
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: #7dd3fc;
+    box-shadow: 0 0 12px 2px rgba(56, 189, 248, 0.9);
+    animation: sparkRise linear infinite;
+    opacity: 0;
+  }
+  .spark:nth-child(1) { left: 18%; bottom: 22%; animation-duration: 4.5s; }
+  .spark:nth-child(2) { left: 28%; bottom: 18%; animation-duration: 5.2s; animation-delay: 0.7s; width: 4px; height: 4px; }
+  .spark:nth-child(3) { left: 40%; bottom: 26%; animation-duration: 3.8s; animation-delay: 1.2s; }
+  .spark:nth-child(4) { left: 52%; bottom: 16%; animation-duration: 4.8s; animation-delay: 0.3s; background: #93c5fd; }
+  .spark:nth-child(5) { left: 62%; bottom: 24%; animation-duration: 5.6s; animation-delay: 1.8s; }
+  .spark:nth-child(6) { left: 34%; bottom: 12%; animation-duration: 4.1s; animation-delay: 2.2s; background: #67e8f9; }
+  .spark:nth-child(7) { left: 46%; bottom: 20%; animation-duration: 6s; animation-delay: 0.9s; width: 2px; height: 2px; }
+  .spark:nth-child(8) { left: 22%; bottom: 30%; animation-duration: 3.6s; animation-delay: 1.5s; }
+  @keyframes sparkRise {
+    0% { transform: translateY(0) scale(0.5); opacity: 0; }
+    12% { opacity: 1; }
+    100% { transform: translateY(-42vh) scale(1.3); opacity: 0; }
+  }
+
+  .visual-brand {
+    position: absolute;
+    left: 36px;
+    top: 32px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    animation: brandIn 0.9s cubic-bezier(.22,1,.36,1) both;
+  }
+  @keyframes brandIn {
+    from { opacity: 0; transform: translateY(-10px); }
     to { opacity: 1; transform: none; }
   }
 
-  .brand {
-    text-align: center;
-    margin-bottom: 22px;
+  /* Official SQB mark — metallic gloss clipped to logo shape */
+  .sqb-mark {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    filter:
+      drop-shadow(0 3px 10px rgba(0, 61, 100, 0.45))
+      drop-shadow(0 0 12px rgba(213, 32, 35, 0.22));
   }
-  .logo {
-    width: 52px; height: 52px;
-    margin: 0 auto 16px;
-    border-radius: 14px;
-    display: grid; place-items: center;
-    background: linear-gradient(135deg, #60a5fa, #34d399);
-    color: #0b0f19;
-    font-weight: 900;
-    font-size: 15px;
-    letter-spacing: -.02em;
-    animation: logoIn .8s .05s cubic-bezier(.22, 1, .36, 1) both;
+  .sqb-mark > svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    overflow: visible;
   }
-  @keyframes logoIn {
-    from { opacity: 0; transform: scale(.88); }
-    to { opacity: 1; transform: none; }
+  .sqb-mark .seg { shape-rendering: geometricPrecision; }
+  .sqb-mark .gloss {
+    mix-blend-mode: soft-light;
+    animation: glossSweep 3.6s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  @keyframes glossSweep {
+    0%, 12% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+    28% { opacity: 1; }
+    48% { transform: translateX(120%) skewX(-18deg); opacity: 0; }
+    100% { transform: translateX(120%) skewX(-18deg); opacity: 0; }
   }
 
-  h1 {
-    font-size: clamp(28px, 5.5vw, 38px);
-    font-weight: 850;
-    letter-spacing: -.03em;
-    line-height: 1.1;
+  .visual-brand .name,
+  .mobile-brand .name {
+    font-family: Sora, Manrope, sans-serif;
+    font-weight: 800;
+    font-size: 23px;
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+    text-shadow: 0 2px 20px rgba(0, 0, 0, 0.55);
   }
-  h1 span {
-    background: linear-gradient(135deg, #60a5fa, #34d399);
+  .name .shine {
+    background: linear-gradient(110deg, #ffffff 0%, #dbeafe 22%, #38bdf8 42%, #2dd4bf 58%, #93c5fd 78%, #ffffff 100%);
+    background-size: 220% auto;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    background-size: 160% 160%;
-    animation: sheen 7s ease-in-out infinite;
+    animation: textShine 3.2s ease-in-out infinite;
+    filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.35));
   }
-  @keyframes sheen {
-    0%, 100% { background-position: 0% 50%; }
-    50% { background-position: 100% 50%; }
-  }
-
-  .lead {
-    margin-top: 10px;
-    color: var(--muted);
-    font-size: 14.5px;
-    line-height: 1.55;
+  @keyframes textShine {
+    0%, 100% { background-position: 0% center; }
+    50% { background-position: 100% center; }
   }
 
-  .card {
-    margin-top: 26px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    padding: 36px 34px 30px;
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    box-shadow: var(--shadow-lg);
-    animation: rise .85s .1s cubic-bezier(.22, 1, .36, 1) both;
-    min-height: 390px;
+  .diagonal {
+    position: absolute;
+    top: 0;
+    right: -1px;
+    width: min(18vw, 220px);
+    height: 100%;
+    background: var(--form-bg);
+    clip-path: polygon(100% 0, 0 0, 100% 100%);
+    z-index: 2;
+  }
+
+  /* ── Right form ─────────────────────────────────────── */
+  .auth {
+    position: relative;
+    z-index: 3;
     display: flex;
     flex-direction: column;
     justify-content: center;
+    background:
+      radial-gradient(ellipse 80% 50% at 80% 0%, rgba(47, 107, 255, 0.12), transparent 55%),
+      var(--form-bg);
+    padding: clamp(32px, 6vh, 64px) clamp(28px, 5vw, 72px);
   }
 
-  .panel { display: none; }
-  .panel.active {
+  .form-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 36px;
+  }
+  .form-brand .name {
+    font-family: Sora, Manrope, sans-serif;
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+  }
+  .form-brand .tag {
     display: block;
-    animation: fadeIn .35s ease both;
-  }
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
+    margin-top: 3px;
+    font-family: Manrope, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--muted);
   }
 
-  .sub {
+  .title {
+    font-family: Sora, Manrope, sans-serif;
+    font-size: clamp(32px, 3.6vw, 42px);
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    margin-bottom: 28px;
+    color: #f8fafc;
+  }
+  .lead {
     color: var(--muted);
-    font-size: 13.5px;
+    font-size: 14px;
     line-height: 1.5;
-    margin-bottom: 22px;
+    max-width: 32ch;
+    margin: -12px 0 28px;
     font-weight: 500;
   }
 
-  label.lbl {
-    display: block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .06em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 7px;
+  .panel { display: none; width: 100%; max-width: 400px; }
+  .panel.active { display: block; }
+  .panel.active .form-brand { animation: fadeUp 0.5s cubic-bezier(.22,1,.36,1) both; }
+  .panel.active .title { animation: fadeUp 0.55s 0.05s cubic-bezier(.22,1,.36,1) both; }
+  .panel.active .lead { animation: fadeUp 0.55s 0.06s cubic-bezier(.22,1,.36,1) both; }
+  .panel.active form > * { animation: fadeUp 0.5s cubic-bezier(.22,1,.36,1) both; }
+  .panel.active form > *:nth-child(1) { animation-delay: 0.1s; }
+  .panel.active form > *:nth-child(2) { animation-delay: 0.14s; }
+  .panel.active form > *:nth-child(3) { animation-delay: 0.18s; }
+  .panel.active form > *:nth-child(4) { animation-delay: 0.22s; }
+  .panel.active form > *:nth-child(5) { animation-delay: 0.26s; }
+  .panel.active form > *:nth-child(6) { animation-delay: 0.3s; }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
   }
 
+  .lbl {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 0 0 8px;
+  }
   .field {
     width: 100%;
-    padding: 13px 14px;
-    margin-bottom: 16px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--field);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
     color: var(--text);
-    font: 600 14.5px/1.3 Inter, ui-sans-serif, system-ui, sans-serif;
+    background: var(--field);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 14px;
+    margin-bottom: 18px;
     outline: none;
-    transition: border-color .15s ease, box-shadow .15s ease;
-    -webkit-appearance: none;
-    appearance: none;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
   }
+  .field:hover { border-color: rgba(255, 255, 255, 0.14); }
   .field:focus {
-    border-color: rgba(96, 165, 250, .55);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, .18);
+    border-color: rgba(47, 107, 255, 0.85);
+    box-shadow:
+      0 0 0 4px rgba(47, 107, 255, 0.18),
+      0 0 24px rgba(47, 107, 255, 0.12);
+    background: #1f2738;
   }
-  .field:-webkit-autofill,
-  .field:-webkit-autofill:hover,
-  .field:-webkit-autofill:focus,
-  .field:-webkit-autofill:active {
-    -webkit-text-fill-color: var(--text) !important;
-    caret-color: var(--text);
-    box-shadow: 0 0 0 1000px #0b0f19 inset !important;
-    transition: background-color 99999s ease-out;
-  }
+  .field::placeholder { color: #5c657a; font-weight: 500; }
 
   .remember {
     display: flex;
     align-items: center;
-    gap: 9px;
-    margin: 2px 0 20px;
-    color: var(--text);
-    font-size: 13.5px;
+    gap: 10px;
+    font-size: 13px;
     font-weight: 600;
+    color: var(--muted);
+    margin: 2px 0 26px;
+    cursor: pointer;
     user-select: none;
   }
   .remember input {
-    width: 16px; height: 16px; margin: 0;
+    width: 16px;
+    height: 16px;
     accent-color: var(--blue);
   }
 
   .btn {
+    position: relative;
     width: 100%;
-    padding: 13px 14px;
     border: 0;
-    border-radius: 12px;
-    background: linear-gradient(135deg, var(--blue), var(--blue-2));
+    border-radius: 10px;
+    padding: 14px 16px;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 800;
     color: #fff;
-    font: 750 14.5px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+    background: linear-gradient(135deg, #4f7cff 0%, #2f6bff 45%, #1d4ed8 100%);
     cursor: pointer;
-    transition: transform .15s ease, filter .15s ease, box-shadow .15s ease;
+    overflow: hidden;
+    box-shadow:
+      0 12px 28px rgba(37, 99, 235, 0.4),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.12s, filter 0.15s, box-shadow 0.15s;
+  }
+  .btn::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.28) 50%, transparent 60%);
+    transform: translateX(-120%);
+    transition: transform 0.55s ease;
   }
   .btn:hover:not(:disabled) {
     filter: brightness(1.06);
     transform: translateY(-1px);
-    box-shadow: 0 10px 24px rgba(37, 99, 235, .28);
+    box-shadow: 0 16px 34px rgba(37, 99, 235, 0.5);
   }
-  .btn:active:not(:disabled) { transform: none; }
-  .btn:disabled { opacity: .6; cursor: default; transform: none; box-shadow: none; }
+  .btn:hover:not(:disabled)::after { transform: translateX(120%); }
+  .btn:disabled { opacity: 0.65; cursor: default; transform: none; }
 
   .error, .ok {
     display: none;
-    margin-bottom: 14px;
+    font-size: 13px;
+    font-weight: 700;
     padding: 10px 12px;
-    border-radius: 11px;
-    font-size: 12.5px;
-    font-weight: 650;
-    line-height: 1.35;
+    border-radius: 8px;
+    margin-bottom: 16px;
   }
   .error {
-    background: rgba(248, 113, 113, .12);
-    border: 1px solid rgba(248, 113, 113, .28);
+    background: rgba(248, 113, 113, 0.1);
+    border: 1px solid rgba(248, 113, 113, 0.28);
     color: var(--danger);
   }
   .ok {
-    background: rgba(52, 211, 153, .12);
-    border: 1px solid rgba(52, 211, 153, .28);
+    background: rgba(52, 211, 153, 0.1);
+    border: 1px solid rgba(52, 211, 153, 0.28);
     color: var(--ok);
   }
 
-  @media (max-width: 520px) {
-    .card {
-      padding: 26px 20px 22px;
-      min-height: 0;
-      border-radius: 18px;
+  @media (max-width: 920px) {
+    .shell { grid-template-columns: 1fr; }
+    .visual { min-height: 220px; }
+    .diagonal { display: none; }
+    .visual-veil {
+      background: linear-gradient(180deg, transparent 35%, #151922 100%);
     }
-    h1 { font-size: 26px; }
+    .visual-brand { display: none; }
+    .auth { padding: 28px 22px 40px; }
+    .form-brand .name { font-size: 18px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .glow, h1 span, .stage, .card, .logo, .panel.active {
+    .visual-photo, .visual-pulse, .scan, .spark, .sqb-mark .gloss,
+    .name .shine, .panel.active .title,
+    .panel.active .lead, .panel.active form > *, .visual-brand, .btn::after {
       animation: none !important;
+      transition: none !important;
     }
   }
 </style>
 </head>
 <body>
-  <div class="glow a" aria-hidden="true"></div>
-  <div class="glow b" aria-hidden="true"></div>
-  <div class="glow c" aria-hidden="true"></div>
+  <div class="shell">
+    <aside class="visual" aria-hidden="true">
+      <div class="visual-photo"></div>
+      <div class="visual-pulse"></div>
+      <div class="visual-pulse cyan"></div>
+      <div class="scan"></div>
+      <div class="sparks">
+        <span class="spark"></span><span class="spark"></span><span class="spark"></span>
+        <span class="spark"></span><span class="spark"></span><span class="spark"></span>
+        <span class="spark"></span><span class="spark"></span>
+      </div>
+      <div class="visual-veil"></div>
+      <div class="visual-brand">
+        <div class="sqb-mark" aria-label="SQB">
+          <svg viewBox="0 0 33.2 32" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="sqbGlossA" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#fff" stop-opacity="0"/>
+                <stop offset="42%" stop-color="#fff" stop-opacity="0"/>
+                <stop offset="50%" stop-color="#fff" stop-opacity="0.95"/>
+                <stop offset="58%" stop-color="#fff" stop-opacity="0"/>
+                <stop offset="100%" stop-color="#fff" stop-opacity="0"/>
+              </linearGradient>
+              <mask id="sqbMaskA">
+                <path fill="#fff" fill-rule="evenodd" d="M30.7583 7.66019C29.3352 5.41757 27.3561 3.53933 25.0069 2.20412C22.5422 0.80365 19.6666 0 16.5935 0C13.5205 0 10.6448 0.803472 8.18032 2.20412C5.83089 3.53924 3.852 5.41757 2.42871 7.6601C5.01366 8.52244 7.06522 10.4705 8.0111 12.9272C8.47486 11.7229 9.20301 10.6427 10.128 9.75263C11.7844 8.15832 14.0702 7.17247 16.5935 7.17247C19.1177 7.17247 21.4043 8.15894 23.0606 9.75406C23.9846 10.6439 24.7123 11.7233 25.1757 12.9265C26.1237 10.4621 28.1774 8.52297 30.7583 7.66019Z"/>
+                <path fill="#fff" fill-rule="evenodd" d="M24.6042 20.2752C24.1877 20.9998 23.6688 21.6616 23.0665 22.2426C21.4098 23.8397 19.121 24.8275 16.5935 24.8275C14.0655 24.8275 11.7767 23.8394 10.1201 22.2419C8.46335 20.6445 7.43863 18.4375 7.43863 16C7.43863 12.6295 5.18253 9.66377 1.85726 8.63489C1.28791 9.69151 0.837427 10.8157 0.522873 11.9912C0.181576 13.2666 0 14.6099 0 16.0001C0 20.4183 1.85735 24.4185 4.86014 27.3138C7.86293 30.2091 12.0113 32 16.5935 32C18.7662 32 20.8262 31.1641 22.3432 29.6632C23.7499 28.2715 24.6149 26.3717 24.6064 24.2781L24.6041 20.2753L24.6042 20.2752Z"/>
+                <path fill="#fff" fill-rule="evenodd" d="M33.1873 16C33.1873 14.6098 33.0056 13.2665 32.6643 11.9911C32.3501 10.8158 31.8996 9.69142 31.3299 8.63489C28.0184 9.64963 25.7546 12.6272 25.7465 15.9799V24.2757C25.7562 26.8169 24.6245 29.2285 22.644 30.9039C24.8268 30.0793 26.7848 28.8218 28.4037 27.2407C31.3615 24.3519 33.1872 20.3822 33.1872 16H33.1873Z"/>
+              </mask>
+            </defs>
+            <path class="seg" fill-rule="evenodd" d="M30.7583 7.66019C29.3352 5.41757 27.3561 3.53933 25.0069 2.20412C22.5422 0.80365 19.6666 0 16.5935 0C13.5205 0 10.6448 0.803472 8.18032 2.20412C5.83089 3.53924 3.852 5.41757 2.42871 7.6601C5.01366 8.52244 7.06522 10.4705 8.0111 12.9272C8.47486 11.7229 9.20301 10.6427 10.128 9.75263C11.7844 8.15832 14.0702 7.17247 16.5935 7.17247C19.1177 7.17247 21.4043 8.15894 23.0606 9.75406C23.9846 10.6439 24.7123 11.7233 25.1757 12.9265C26.1237 10.4621 28.1774 8.52297 30.7583 7.66019Z" fill="#C5C7C7"/>
+            <path class="seg" fill-rule="evenodd" d="M24.6042 20.2752C24.1877 20.9998 23.6688 21.6616 23.0665 22.2426C21.4098 23.8397 19.121 24.8275 16.5935 24.8275C14.0655 24.8275 11.7767 23.8394 10.1201 22.2419C8.46335 20.6445 7.43863 18.4375 7.43863 16C7.43863 12.6295 5.18253 9.66377 1.85726 8.63489C1.28791 9.69151 0.837427 10.8157 0.522873 11.9912C0.181576 13.2666 0 14.6099 0 16.0001C0 20.4183 1.85735 24.4185 4.86014 27.3138C7.86293 30.2091 12.0113 32 16.5935 32C18.7662 32 20.8262 31.1641 22.3432 29.6632C23.7499 28.2715 24.6149 26.3717 24.6064 24.2781L24.6041 20.2753L24.6042 20.2752Z" fill="#003D64"/>
+            <path class="seg" fill-rule="evenodd" d="M33.1873 16C33.1873 14.6098 33.0056 13.2665 32.6643 11.9911C32.3501 10.8158 31.8996 9.69142 31.3299 8.63489C28.0184 9.64963 25.7546 12.6272 25.7465 15.9799V24.2757C25.7562 26.8169 24.6245 29.2285 22.644 30.9039C24.8268 30.0793 26.7848 28.8218 28.4037 27.2407C31.3615 24.3519 33.1872 20.3822 33.1872 16H33.1873Z" fill="#D52023"/>
+            <rect class="gloss" x="-20" y="-8" width="28" height="48" fill="url(#sqbGlossA)" mask="url(#sqbMaskA)"/>
+          </svg>
+        </div>
+        <div class="name"><span class="shine">Cash Management AI</span></div>
+      </div>
+      <div class="diagonal"></div>
+    </aside>
 
-  <div class="stage">
-    <div class="brand">
-      <div class="logo">CM</div>
-      <h1>Cash Management <span>AI</span></h1>
-      <p class="lead">Войдите, чтобы открыть платформу.</p>
-    </div>
-
-    <div class="card">
+    <main class="auth">
       <div class="panel active" id="panel-login">
-        <p class="sub">С «Запомнить меня» повторный вход не нужен, пока не нажмёте «Выйти».</p>
+        <div class="form-brand">
+          <div class="sqb-mark" aria-label="SQB">
+            <svg viewBox="0 0 33.2 32" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="sqbGlossB" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#fff" stop-opacity="0"/>
+                  <stop offset="42%" stop-color="#fff" stop-opacity="0"/>
+                  <stop offset="50%" stop-color="#fff" stop-opacity="0.95"/>
+                  <stop offset="58%" stop-color="#fff" stop-opacity="0"/>
+                  <stop offset="100%" stop-color="#fff" stop-opacity="0"/>
+                </linearGradient>
+                <mask id="sqbMaskB">
+                  <path fill="#fff" fill-rule="evenodd" d="M30.7583 7.66019C29.3352 5.41757 27.3561 3.53933 25.0069 2.20412C22.5422 0.80365 19.6666 0 16.5935 0C13.5205 0 10.6448 0.803472 8.18032 2.20412C5.83089 3.53924 3.852 5.41757 2.42871 7.6601C5.01366 8.52244 7.06522 10.4705 8.0111 12.9272C8.47486 11.7229 9.20301 10.6427 10.128 9.75263C11.7844 8.15832 14.0702 7.17247 16.5935 7.17247C19.1177 7.17247 21.4043 8.15894 23.0606 9.75406C23.9846 10.6439 24.7123 11.7233 25.1757 12.9265C26.1237 10.4621 28.1774 8.52297 30.7583 7.66019Z"/>
+                  <path fill="#fff" fill-rule="evenodd" d="M24.6042 20.2752C24.1877 20.9998 23.6688 21.6616 23.0665 22.2426C21.4098 23.8397 19.121 24.8275 16.5935 24.8275C14.0655 24.8275 11.7767 23.8394 10.1201 22.2419C8.46335 20.6445 7.43863 18.4375 7.43863 16C7.43863 12.6295 5.18253 9.66377 1.85726 8.63489C1.28791 9.69151 0.837427 10.8157 0.522873 11.9912C0.181576 13.2666 0 14.6099 0 16.0001C0 20.4183 1.85735 24.4185 4.86014 27.3138C7.86293 30.2091 12.0113 32 16.5935 32C18.7662 32 20.8262 31.1641 22.3432 29.6632C23.7499 28.2715 24.6149 26.3717 24.6064 24.2781L24.6041 20.2753L24.6042 20.2752Z"/>
+                  <path fill="#fff" fill-rule="evenodd" d="M33.1873 16C33.1873 14.6098 33.0056 13.2665 32.6643 11.9911C32.3501 10.8158 31.8996 9.69142 31.3299 8.63489C28.0184 9.64963 25.7546 12.6272 25.7465 15.9799V24.2757C25.7562 26.8169 24.6245 29.2285 22.644 30.9039C24.8268 30.0793 26.7848 28.8218 28.4037 27.2407C31.3615 24.3519 33.1872 20.3822 33.1872 16H33.1873Z"/>
+                </mask>
+              </defs>
+              <path class="seg" fill-rule="evenodd" d="M30.7583 7.66019C29.3352 5.41757 27.3561 3.53933 25.0069 2.20412C22.5422 0.80365 19.6666 0 16.5935 0C13.5205 0 10.6448 0.803472 8.18032 2.20412C5.83089 3.53924 3.852 5.41757 2.42871 7.6601C5.01366 8.52244 7.06522 10.4705 8.0111 12.9272C8.47486 11.7229 9.20301 10.6427 10.128 9.75263C11.7844 8.15832 14.0702 7.17247 16.5935 7.17247C19.1177 7.17247 21.4043 8.15894 23.0606 9.75406C23.9846 10.6439 24.7123 11.7233 25.1757 12.9265C26.1237 10.4621 28.1774 8.52297 30.7583 7.66019Z" fill="#C5C7C7"/>
+              <path class="seg" fill-rule="evenodd" d="M24.6042 20.2752C24.1877 20.9998 23.6688 21.6616 23.0665 22.2426C21.4098 23.8397 19.121 24.8275 16.5935 24.8275C14.0655 24.8275 11.7767 23.8394 10.1201 22.2419C8.46335 20.6445 7.43863 18.4375 7.43863 16C7.43863 12.6295 5.18253 9.66377 1.85726 8.63489C1.28791 9.69151 0.837427 10.8157 0.522873 11.9912C0.181576 13.2666 0 14.6099 0 16.0001C0 20.4183 1.85735 24.4185 4.86014 27.3138C7.86293 30.2091 12.0113 32 16.5935 32C18.7662 32 20.8262 31.1641 22.3432 29.6632C23.7499 28.2715 24.6149 26.3717 24.6064 24.2781L24.6041 20.2753L24.6042 20.2752Z" fill="#003D64"/>
+              <path class="seg" fill-rule="evenodd" d="M33.1873 16C33.1873 14.6098 33.0056 13.2665 32.6643 11.9911C32.3501 10.8158 31.8996 9.69142 31.3299 8.63489C28.0184 9.64963 25.7546 12.6272 25.7465 15.9799V24.2757C25.7562 26.8169 24.6245 29.2285 22.644 30.9039C24.8268 30.0793 26.7848 28.8218 28.4037 27.2407C31.3615 24.3519 33.1872 20.3822 33.1872 16H33.1873Z" fill="#D52023"/>
+              <rect class="gloss" x="-20" y="-8" width="28" height="48" fill="url(#sqbGlossB)" mask="url(#sqbMaskB)"/>
+            </svg>
+          </div>
+          <div class="name">
+            <span class="shine">Cash Management AI</span>
+            <span class="tag">Sanoat Qurilish Bank</span>
+          </div>
+        </div>
+        <h1 class="title">Войти</h1>
         <div class="error" id="error-box"></div>
         <form id="login-form" autocomplete="on">
           <label class="lbl" for="username">Логин</label>
-          <input class="field" id="username" name="username" type="text" autocomplete="username" required autofocus />
+          <input class="field" id="username" name="username" type="text" autocomplete="username" required autofocus placeholder="admin" />
           <label class="lbl" for="password">Пароль</label>
-          <input class="field" id="password" name="password" type="password" autocomplete="current-password" required />
+          <input class="field" id="password" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
           <label class="remember">
             <input type="checkbox" id="remember" checked /> Запомнить меня
           </label>
@@ -297,7 +496,8 @@
       </div>
 
       <div class="panel" id="panel-change">
-        <p class="sub">Смените одноразовый пароль (мин. 10 символов, буква + цифра).</p>
+        <h1 class="title">Новый пароль</h1>
+        <p class="lead">Минимум 10 символов, буква и цифра</p>
         <div class="error" id="change-error"></div>
         <div class="ok" id="change-ok"></div>
         <form id="change-form" autocomplete="off">
@@ -310,7 +510,7 @@
           <button class="btn" type="submit" id="change-btn">Сохранить и продолжить</button>
         </form>
       </div>
-    </div>
+    </main>
   </div>
 
 <script>
