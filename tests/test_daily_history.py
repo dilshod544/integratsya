@@ -44,23 +44,62 @@ def _balance_day(day, count):
 
 
 def test_series_matches_real_cycle_numbers():
-    """26.10: загружено 920 млн, выдано 103,5 млн, на конец дня ≈ 816,5 млн."""
+    """26.10: день загрузки — withdrawn из Δ не считается; presented из turnover сохраняется."""
     balances = _balance_day("2026-10-25", 2125) + _balance_day("2026-10-26", 4082)
     turnovers = [{"day": "2026-10-26", "currency": "UZS", "nominal": 200000, "presented_count": 518,
-                  "dispensed_count": 518, "cash_in_count": 0}]
+                  "dispensed_count": 525, "cash_in_count": 0}]
     first, second = dh.daily_series(balances, turnovers, {"2026-10-26"})
     assert first["balance"] == 425_000_000 and first["load"] is False and first["withdrawn"] is None
     assert second["balance"] == 816_400_000 and second["load"] is True
-    assert second["withdrawn"] == 103_600_000 and second["withdrawn_estimated"] is False
+    assert second["withdrawn"] is None
+    assert second["presented"] == 103_600_000
+    assert second["dispensed"] == 105_000_000
+    assert second["rejected"] == 1_400_000
     assert second["notes"] == {"200000": 4082}
 
 
-def test_missing_turnover_is_estimated_from_balance_drop_but_not_on_load_days():
+def test_withdrawn_is_balance_drop_not_on_load_days():
     balances = _balance_day("2026-08-24", 1000) + _balance_day("2026-08-25", 900) + _balance_day("2026-08-26", 2000)
     series = dh.daily_series(balances, [], {"2026-08-26"})
-    assert series[1]["withdrawn"] == 20_000_000 and series[1]["withdrawn_estimated"] is True
-    # в день загрузки выдач по остатку не узнать: это пропуск, а не ноль
-    assert series[2]["withdrawn"] is None and series[2]["withdrawn_estimated"] is False
+    assert series[1]["withdrawn"] == 20_000_000 and series[1]["withdrawn_gap"] is False
+    assert series[1]["presented"] is None and series[1]["withdrawn_estimated"] is True
+    # в день загрузки расход из кассет по остатку не узнать
+    assert series[2]["withdrawn"] is None and series[2]["load"] is True
+
+
+def test_reject_and_gap_flags():
+    balances = _balance_day("2026-09-01", 1000) + _balance_day("2026-09-03", 900)
+    turnovers = [{"day": "2026-09-03", "currency": "UZS", "nominal": 200000, "presented_count": 50,
+                  "dispensed_count": 55, "cash_in_count": 0}]
+    row = dh.daily_series(balances, turnovers, set())[1]
+    assert row["withdrawn"] == 20_000_000 and row["withdrawn_gap"] is True
+    assert row["presented"] == 10_000_000 and row["rejected"] == 1_000_000
+
+
+def test_snapshot_hourly_series_uses_balance_drop():
+    tz = timezone.utc
+    snaps = [
+        {"polled_at": datetime(2026, 11, 16, 10, 5, tzinfo=tz), "cdm_total_uzs": 8_000_000},
+        {"polled_at": datetime(2026, 11, 16, 10, 50, tzinfo=tz), "cdm_total_uzs": 7_500_000},  # same hour → last wins
+        {"polled_at": datetime(2026, 11, 16, 11, 10, tzinfo=tz), "cdm_total_uzs": 7_000_000},
+        {"polled_at": datetime(2026, 11, 16, 15, 0, tzinfo=tz), "cdm_total_uzs": 6_500_000},  # gap
+        {"polled_at": datetime(2026, 11, 16, 16, 0, tzinfo=tz), "cdm_total_uzs": 260_000_000},  # load
+    ]
+    series = dh.snapshot_hourly_series(snaps, "UTC", max_gap_hours=3.0)
+    assert len(series) == 4
+    assert series[0]["balance"] == 7_500_000 and series[0]["withdrawn"] is None
+    assert series[1]["withdrawn"] == 500_000 and series[1]["withdrawn_gap"] is False
+    assert series[2]["withdrawn"] == 500_000 and series[2]["withdrawn_gap"] is True
+    assert series[3]["load"] is True and series[3]["withdrawn"] is None
+
+
+def test_snapshot_hourly_accepts_string_timestamps():
+    snaps = [
+        {"polled_at": "2026-11-16T10:05:00+00:00", "cdm_total_uzs": 8_000_000},
+        {"polled_at": "2026-11-16T11:05:00+00:00", "cdm_total_uzs": 7_000_000},
+    ]
+    series = dh.snapshot_hourly_series(snaps, "UTC")
+    assert len(series) == 2 and series[1]["withdrawn"] == 1_000_000
 
 
 def test_sync_stores_history_and_then_refreshes_only_recent_days(pg_db, monkeypatch):

@@ -92,6 +92,10 @@
     details summary { cursor: pointer; font-weight: 800; }
     pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; background: var(--surface-2); padding: 10px; border-radius: 8px; max-height: 60vh; overflow: auto; margin-top: 8px; }
     #error { padding: 14px; background: var(--bad-bg); color: var(--bad); border-radius: 8px; font-weight: 600; }
+    .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; }
+    .seg button { font: inherit; font-weight: 700; border: 0; background: var(--surface); color: var(--muted); padding: 6px 12px; cursor: pointer; }
+    .seg button.on { background: var(--primary); color: #fff; }
+    .day-pick { font: inherit; font-weight: 650; border: 1px solid var(--border-strong); border-radius: 10px; padding: 6px 10px; background: var(--surface-2); color: var(--text); }
   </style>
 </head>
 <body>
@@ -287,10 +291,96 @@
     return (end - new Date(c.started_at)) / 86400000;
   }
 
-  function chartSeries(d) {
+  let chartMode = 'day'; // day | hour
+  let chartHourDay = ''; // YYYY-MM-DD for hourly filter
+
+  function hourDayKey(r) {
+    return String(r.day || '').slice(0, 10);
+  }
+
+  function pollDays(d) {
+    const set = new Set();
+    for (const r of d.history_hourly || []) {
+      const k = hourDayKey(r);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k)) set.add(k);
+    }
+    return set;
+  }
+
+  function btechDays(d) {
+    const set = new Set();
+    for (const r of d.history || []) {
+      const k = String(r.day || '').slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k)) set.add(k);
+    }
+    return set;
+  }
+
+  /** Все дни, которые можно выбрать в «По часам»: и опросы, и BTech (сутки). */
+  function availableHourDays(d) {
+    return [...new Set([...pollDays(d), ...btechDays(d)])].sort();
+  }
+
+  function ensureHourDay(d) {
+    const days = availableHourDays(d);
+    if (!days.length) { chartHourDay = ''; return days; }
+    if (!days.includes(chartHourDay)) {
+      // предпочитаем последний день с реальными часовыми опросами
+      const withPolls = days.filter((x) => pollDays(d).has(x));
+      chartHourDay = (withPolls.length ? withPolls : days)[ (withPolls.length ? withPolls : days).length - 1 ];
+    }
+    return days;
+  }
+
+  /** Пересчёт «Снято» внутри выбранного дня (без вчерашней точки). */
+  function hourlyForDay(all, day) {
+    const rows = (all || []).filter((r) => hourDayKey(r) === day).map((r) => ({ ...r }));
+    let prev = null;
+    for (const r of rows) {
+      r.withdrawn = null;
+      r.withdrawn_gap = false;
+      r.eod_only = false;
+      if (prev && !r.load) {
+        const h0 = parseInt((String(prev.day).match(/ (\d{2}):/) || [])[1], 10);
+        const h1 = parseInt((String(r.day).match(/ (\d{2}):/) || [])[1], 10);
+        r.withdrawn_gap = !(Number.isFinite(h0) && Number.isFinite(h1) && (h1 - h0 + 24) % 24 === 1);
+        r.withdrawn = Math.max(0, (prev.balance || 0) - (r.balance || 0));
+      }
+      prev = r;
+    }
+    return rows;
+  }
+
+  /** День есть в BTech, но опросов не было — одна точка «конец дня». */
+  function eodOnlyForDay(d, day) {
+    const row = (d.history || []).find((r) => String(r.day || '').slice(0, 10) === day);
+    if (!row) return [];
+    return [{
+      day: `${day} 23:59`,
+      balance: row.balance,
+      withdrawn: row.withdrawn,
+      withdrawn_gap: !!row.withdrawn_gap,
+      presented: row.presented,
+      dispensed: row.dispensed,
+      rejected: row.rejected,
+      load: !!row.load,
+      notes: row.notes || {},
+      eod_only: true,
+    }];
+  }
+
+  function chartSeries(d, mode) {
+    mode = mode || chartMode;
+    if (mode === 'hour') {
+      ensureHourDay(d);
+      const polls = hourlyForDay(d.history_hourly || [], chartHourDay);
+      if (polls.length >= 1) return { rows: polls, source: 'polls', mode: 'hour', coverage: 'hourly' };
+      const eod = eodOnlyForDay(d, chartHourDay);
+      if (eod.length) return { rows: eod, source: 'btech', mode: 'hour', coverage: 'eod_only' };
+      return { rows: [], source: null, mode: 'hour', coverage: 'empty' };
+    }
     const h = d.history || [];
-    if (h.length >= 2) return { rows: h, source: 'btech' };
-    // Если BTech balance/turnover ещё не подтянуты — рисуем по atm_daily (снимки).
+    if (h.length >= 2) return { rows: h, source: 'btech', mode: 'day' };
     const daily = [...(d.daily || [])]
       .filter((r) => r && r.day != null && String(r.day).trim() !== '' && String(r.day) !== 'null')
       .map((r) => ({
@@ -302,32 +392,88 @@
       }))
       .filter((r) => /^\d{4}-\d{2}-\d{2}/.test(r.day))
       .sort((a, b) => a.day.localeCompare(b.day));
-    if (daily.length >= 2) return { rows: daily, source: 'snapshots' };
-    return { rows: [], source: null };
+    if (daily.length >= 2) return { rows: daily, source: 'snapshots', mode: 'day' };
+    return { rows: [], source: null, mode: 'day' };
+  }
+
+  function axisLabel(day, hourly) {
+    const s = String(day || '');
+    if (hourly) {
+      if (s.endsWith('23:59')) return 'сутки';
+      const hm = s.match(/(\d{2}):(\d{2})/);
+      return hm ? `${hm[1]}:${hm[2]}` : s.slice(11, 16);
+    }
+    return s.length >= 10 ? `${s.slice(8, 10)}.${s.slice(5, 7)}` : s;
+  }
+
+  function tipWhen(day, hourly) {
+    if (!hourly) return ruDay(day);
+    const s = String(day || '');
+    if (s.endsWith('23:59')) return ruDay(s.slice(0, 10)) + ' · конец дня (BTech)';
+    return esc(s);
   }
 
   function renderHistoryCharts(d) {
-    const series = chartSeries(d);
+    const polls = pollDays(d);
+    const hourDays = ensureHourDay(d);
+    const series = chartSeries(d, chartMode);
     const h = series.rows;
-    if (h.length < 2) {
+    const hourly = series.mode === 'hour';
+    if (h.length < 2 && !hourly) {
       return `<section class="card"><h2>Остаток по дням</h2><p class="hint">История остатка этого банкомата ещё не загружена. Её можно подтянуть в модуле данных.</p></section>`;
     }
-    const estimated = h.filter((r) => r.withdrawn_estimated).length;
-    const note = estimated ? ` Дней с оценкой выдач по падению остатка: ${estimated}, BTech не отдал по ним данные.` : '';
-    const srcHint = series.source === 'snapshots'
-      ? 'По снимкам в нашей базе (полная история BTech ещё не загружена).'
-      : 'На конец дня, по данным BTech. Спады — снятия, резкий рост — загрузка. Точка — день инкассации.';
-    const rows = [...h].reverse().map((r) => `<tr><td>${ruDay(r.day)}${r.load ? ' <span class="badge ok">инкассация</span>' : ''}</td><td class="r">${money(r.balance)}</td><td class="r">${money(r.withdrawn)}${r.withdrawn_estimated ? ' (оценка)' : ''}</td></tr>`).join('');
-    return `<section class="card">
-      <h2>Остаток в банкомате по дням</h2>
+    const gaps = h.filter((r) => r.withdrawn_gap).length;
+    const gapNote = gaps ? (hourly
+      ? ` В ${gaps} точках большой разрыв между опросами — «Снято» может суммировать несколько часов.`
+      : ` В ${gaps} днях между точками есть пропуск дат — «Снято» суммирует несколько суток.`) : '';
+    let srcHint;
+    if (hourly && series.coverage === 'eod_only') {
+      srcHint = `<b style="color:var(--warn)">${ruDay(chartHourDay)}: почасовых опросов нет.</b> В этот день коллектор ATM не опрашивал — BTech отдал только остаток на конец суток (как на графике «По дням»). Настоящие часы появятся, когда сборщик работает (вход BTech в Модуле данных).`;
+    } else if (hourly && series.coverage === 'empty') {
+      srcHint = `На ${ruDay(chartHourDay)} нет ни опросов, ни суточного остатка BTech.`;
+    } else if (hourly) {
+      srcHint = `День ${ruDay(chartHourDay)} · наши опросы по часам (${h.length} точ.). BTech почасово не отдаёт.`;
+    } else if (series.source === 'snapshots') {
+      srcHint = 'По снимкам в нашей базе (полная история BTech ещё не загружена).';
+    } else {
+      srcHint = 'На конец дня, по данным BTech. Спады — уход из кассет, резкий рост — загрузка. Точка — день инкассации.';
+    }
+    const dayOptions = hourDays.map((x) => {
+      const tag = polls.has(x) ? 'почасово' : 'только сутки';
+      return `<option value="${x}" ${x === chartHourDay ? 'selected' : ''}>${ruDay(x)} · ${tag}</option>`;
+    }).join('');
+    const dayPicker = hourly ? `<label class="hint" style="display:inline-flex;align-items:center;gap:8px">День
+      <select id="chart-hour-day" class="day-pick" ${hourDays.length ? '' : 'disabled'}>${dayOptions || '<option>нет данных</option>'}</select>
+    </label>` : '';
+    const rows = [...h].reverse().map((r) => {
+      const sn = r.withdrawn == null ? '—' : money(r.withdrawn) + (r.withdrawn_gap ? ' (с пропуском)' : '');
+      const cli = r.presented == null ? '—' : money(r.presented);
+      const rej = r.rejected == null ? '—' : money(r.rejected);
+      const when = r.eod_only ? tipWhen(r.day, true) : tipWhen(r.day, hourly);
+      return `<tr><td>${when}${r.load ? ' <span class="badge ok">инкассация</span>' : ''}${r.eod_only ? ' <span class="badge warn">сутки</span>' : ''}</td><td class="r">${money(r.balance)}</td><td class="r">${sn}</td><td class="r">${cli}</td><td class="r">${rej}</td></tr>`;
+    }).join('');
+    const emptyHour = hourly && h.length < 1;
+    const hideWithdrawnChart = hourly && series.coverage === 'eod_only';
+    return `<section class="card" id="history-charts">
+      <div class="title-row" style="margin-bottom:10px">
+        <h2 style="margin:0">Остаток в банкомате</h2>
+        <span class="spacer"></span>
+        ${dayPicker}
+        <div class="seg" id="chart-mode">
+          <button type="button" data-mode="day" class="${hourly ? '' : 'on'}">По дням</button>
+          <button type="button" data-mode="hour" class="${hourly ? 'on' : ''}">По часам</button>
+        </div>
+      </div>
       <p class="hint" style="margin-bottom:8px">${srcHint}</p>
+      ${emptyHour ? '<p class="hint">На этот день данных нет — выберите другой день.</p>' : `
       <div class="line-chart" id="chart-balance"></div>
-      <h2 style="margin-top:14px">Снятия по дням</h2>
-      <p class="hint" style="margin-bottom:8px">Сколько банкомат выдал клиентам за день.${note}</p>
-      <div class="line-chart" id="chart-withdrawn"></div>
-      <details style="margin-top:10px"><summary>Таблица по дням</summary>
-        <div class="scroll" style="max-height:320px;margin-top:8px"><table><thead><tr><th>Дата</th><th class="r">Остаток</th><th class="r">Снято</th></tr></thead><tbody>${rows}</tbody></table></div>
-      </details>
+      ${hideWithdrawnChart ? '' : `
+      <h2 style="margin-top:14px">Снятия ${hourly ? 'по часам' : 'по дням'}</h2>
+      <p class="hint" style="margin-bottom:8px">«Снято» = падение остатка к предыдущей точке${hourly ? '' : ' (не путать с выдачей клиенту). Рядом — BTech: выдано клиенту и отбраковано'}.${gapNote}</p>
+      <div class="line-chart" id="chart-withdrawn"></div>`}
+      <details style="margin-top:10px"><summary>Таблица</summary>
+        <div class="scroll" style="max-height:320px;margin-top:8px"><table><thead><tr><th>${hourly ? 'Время' : 'Дата'}</th><th class="r">Остаток</th><th class="r">Снято из кассет</th><th class="r">Клиенту</th><th class="r">Отбраковано</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Нет данных</td></tr>'}</tbody></table></div>
+      </details>`}
     </section>`;
   }
 
@@ -352,8 +498,9 @@
       const v = nice * t, yy = y(v).toFixed(1);
       return `<line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}" stroke="${t ? 'var(--grid)' : 'var(--border-strong)'}"/><text x="${M.left - 8}" y="${+yy + 4}" text-anchor="end">${(v / 1e6).toLocaleString('ru-RU')}</text>`;
     }).join('');
-    const every = Math.max(1, Math.ceil(data.length / Math.max(3, Math.floor(iw / 70))));
-    const xs = data.map((r, i) => (i % every === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${r.day.slice(8, 10)}.${r.day.slice(5, 7)}</text>` : '')).join('');
+    const hourly = !!opts.hourly;
+    const every = Math.max(1, Math.ceil(data.length / Math.max(3, Math.floor(iw / (hourly ? 90 : 70)))));
+    const xs = data.map((r, i) => (i % every === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(axisLabel(r.day, hourly))}</text>` : '')).join('');
     const dots = opts.dots ? data.map((r, i) => (r.load && r[key] != null ? `<circle cx="${x(i).toFixed(1)}" cy="${y(r[key]).toFixed(1)}" r="4" fill="var(--primary)" stroke="#fff" stroke-width="2"/>` : '')).join('') : '';
     let lastI = data.length - 1;
     while (lastI > 0 && data[lastI][key] == null) lastI--;
@@ -377,7 +524,10 @@
       if (r[key] != null) { focus.setAttribute('cx', xx); focus.setAttribute('cy', y(r[key]).toFixed(1)); focus.setAttribute('visibility', 'visible'); }
       else focus.setAttribute('visibility', 'hidden');
       const notes = Object.entries(r.notes || {}).sort((a, b) => b[0] - a[0]).map(([n, c]) => `${num(n)}: ${num(c)} шт.`).join('<br>');
-      tip.innerHTML = `<b>${ruDay(r.day)}</b>${r.load ? ' · инкассация' : ''}<br>Остаток: ${money(r.balance)}<br>Снято: ${r.withdrawn == null ? 'нет данных' : money(r.withdrawn) + (r.withdrawn_estimated ? ' (оценка)' : '')}${notes ? '<br>' + notes : ''}`;
+      const sn = r.withdrawn == null ? 'нет данных' : money(r.withdrawn) + (r.withdrawn_gap ? ' (с пропуском)' : '');
+      const cli = r.presented == null ? 'нет данных' : money(r.presented);
+      const rej = r.rejected == null ? 'нет данных' : money(r.rejected);
+      tip.innerHTML = `<b>${tipWhen(r.day, hourly)}</b>${r.load ? ' · инкассация' : ''}<br>Остаток: ${money(r.balance)}<br>Снято из кассет: ${sn}${hourly ? '' : `<br>Клиенту: ${cli}<br>Отбраковано: ${rej}`}${notes ? '<br><span style="opacity:.75">В кассетах:</span><br>' + notes : ''}`;
       tip.style.display = 'block';
       tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
       tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
@@ -391,9 +541,11 @@
     const balance = document.getElementById('chart-balance');
     const withdrawn = document.getElementById('chart-withdrawn');
     if (!balance) return;
-    const rows = chartSeries(d).rows;
-    drawLine(balance, rows, 'balance', { title: 'Остаток по дням', dots: true });
-    drawLine(withdrawn, rows, 'withdrawn', { title: 'Снятия по дням' });
+    const series = chartSeries(d);
+    const rows = series.rows;
+    const hourly = series.mode === 'hour';
+    drawLine(balance, rows, 'balance', { title: hourly ? 'Остаток по часам' : 'Остаток по дням', dots: true, hourly });
+    if (withdrawn) drawLine(withdrawn, rows, 'withdrawn', { title: hourly ? 'Снятия по часам' : 'Снятия по дням', hourly });
   }
 
   function renderChart(d) {
@@ -559,6 +711,36 @@
         + renderHistory(d) + renderChart(d) + renderCycles(d) + renderRaw(d);
       wire(d);
       drawHistory(d);
+      const refreshCharts = () => {
+        const host = document.getElementById('history-charts');
+        if (!host) return;
+        const wrap = document.createElement('div');
+        wrap.innerHTML = renderHistoryCharts(d);
+        host.replaceWith(wrap.firstElementChild);
+        drawHistory(d);
+        bindChartControls();
+      };
+      const bindChartControls = () => {
+        const box = document.getElementById('chart-mode');
+        if (box && !box.dataset.bound) {
+          box.dataset.bound = '1';
+          box.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-mode]');
+            if (!btn) return;
+            chartMode = btn.dataset.mode;
+            refreshCharts();
+          });
+        }
+        const daySel = document.getElementById('chart-hour-day');
+        if (daySel && !daySel.dataset.bound) {
+          daySel.dataset.bound = '1';
+          daySel.addEventListener('change', () => {
+            chartHourDay = daySel.value;
+            refreshCharts();
+          });
+        }
+      };
+      bindChartControls();
       let resizeTimer;
       addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => drawHistory(d), 150); });
     } catch (e) {

@@ -7,9 +7,10 @@ import threading
 from fastapi import APIRouter
 
 from .config import settings
-from .daily_history import daily_series
+from .daily_history import daily_series, snapshot_hourly_series
 from .db import connect
 from .scheduler import run_once
+
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/atm-monitor", tags=["atm-monitor"])
@@ -277,6 +278,13 @@ def atm_card_data(atm_id: int) -> "dict | None":
             rows("SELECT * FROM btech_turnover_daily WHERE atm_id = %s AND day >= current_date - 92"),
             load_days,
         )
+        snap_rows = rows(
+            """SELECT polled_at, cdm_total_uzs FROM atm_snapshots
+               WHERE atm_id = %s AND polled_at >= now() - interval '92 days'
+                 AND cdm_total_uzs IS NOT NULL
+               ORDER BY polled_at, id"""
+        )
+        history_hourly = snapshot_hourly_series(snap_rows, settings.TIMEZONE)
         same_tid = conn.execute(
             "SELECT id, address, last_seen_at FROM atms WHERE tid = %s AND id <> %s ORDER BY last_seen_at DESC NULLS LAST",
             (atm["tid"], atm_id),
@@ -285,6 +293,7 @@ def atm_card_data(atm_id: int) -> "dict | None":
             "atm": atm,
             "same_tid": same_tid,
             "history": history,
+            "history_hourly": history_hourly,
             "snapshot": snapshot,
             "cassettes": cassettes,
             "turnover": one("SELECT * FROM turnover_snapshots WHERE atm_id = %s ORDER BY polled_at DESC, id DESC LIMIT 1"),

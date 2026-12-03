@@ -2,12 +2,18 @@
 
 balanceHistory — остаток каждой кассеты на конец дня; turnoverHistory — выдачи по номиналам.
 В turnoverHistory одна кассета встречается за день несколько раз, строки суммируются.
-Первый день в ответе BTech неполный (начало диапазона попадает в его середину), он отбрасывается."""
+Первый день в ответе BTech неполный (начало диапазона попадает в его середину), он отбрасывается.
+
+Снято (withdrawn) = падение остатка bill-кассет относительно предыдущего дня в ряду
+(не день загрузки). Рядом отдаём presented / dispensed / rejected из turnover BTech.
+"""
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set
+from zoneinfo import ZoneInfo
 
-from .utils import parse_int
+from .utils import parse_dt, parse_int
 
 MIN_NOMINAL = 1000
 MAX_NOMINAL = 200_000
@@ -60,10 +66,13 @@ def daily_series(
     turnovers: Iterable[Dict[str, Any]],
     load_days: Set[str],
 ) -> List[Dict[str, Any]]:
-    """Ряд для графика: остаток UZS на конец дня и выдачи за день, по возрастанию дат.
+    """Ряд для графика: остаток UZS на конец дня и расход из кассет за день.
 
-    Если BTech не отдал выдачи за день, они оцениваются по падению остатка (withdrawn_estimated).
-    В день загрузки падение остатка ничего не говорит о выдачах, там остаётся None."""
+    withdrawn — сколько ушло из bill-кассет (prev_balance − balance), не в день загрузки.
+    presented / dispensed — из turnover BTech; rejected ≈ dispensed − presented.
+    withdrawn_gap — между соседними точками ряда больше одного календарного дня.
+    withdrawn_estimated — устаревший флаг: True, если BTech не дал presented (для UI).
+    """
     days: Dict[str, Dict[str, Any]] = {}
     for b in balances:
         day = str(b["day"])[:10]
@@ -84,10 +93,78 @@ def daily_series(
     previous: Optional[Dict[str, Any]] = None
     for row in series:
         row["load"] = row["day"] in load_days
-        row["withdrawn"] = row["presented"]
-        row["withdrawn_estimated"] = False
-        if row["withdrawn"] is None and previous is not None and not row["load"]:
+        row["rejected"] = None
+        if row["dispensed"] is not None and row["presented"] is not None:
+            row["rejected"] = max(0.0, row["dispensed"] - row["presented"])
+
+        row["withdrawn"] = None
+        row["withdrawn_gap"] = False
+        row["withdrawn_estimated"] = row["presented"] is None
+        if previous is not None and not row["load"]:
+            try:
+                d0 = date.fromisoformat(previous["day"])
+                d1 = date.fromisoformat(row["day"])
+                row["withdrawn_gap"] = (d1 - d0) != timedelta(days=1)
+            except ValueError:
+                row["withdrawn_gap"] = True
             row["withdrawn"] = max(0.0, previous["balance"] - row["balance"])
-            row["withdrawn_estimated"] = True
         previous = row
+    return series
+
+
+def snapshot_hourly_series(
+    snapshots: Iterable[Dict[str, Any]],
+    tz_name: str = "Asia/Tashkent",
+    max_gap_hours: float = 3.0,
+) -> List[Dict[str, Any]]:
+    """Ряд по часам из наших опросов (atm_snapshots): остаток и падение к предыдущей точке.
+
+    BTech hourly не отдаёт — только то, что успел собрать коллектор (~15 мин).
+    На каждый локальный час берём последний снимок. presented/rejected здесь нет.
+    """
+    tz = ZoneInfo(tz_name)
+    by_hour: Dict[str, Dict[str, Any]] = {}
+    for s in snapshots:
+        bal = s.get("cdm_total_uzs")
+        at = parse_dt(s.get("polled_at"))
+        if bal is None or at is None:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        local = at.astimezone(tz)
+        key = local.replace(minute=0, second=0, microsecond=0).isoformat()
+        prev = by_hour.get(key)
+        if prev is None or local >= prev["_local"]:
+            by_hour[key] = {
+                "day": key[:16].replace("T", " "),  # YYYY-MM-DD HH:MM for axis/tip
+                "at": at.isoformat(),
+                "balance": float(bal),
+                "presented": None,
+                "dispensed": None,
+                "rejected": None,
+                "notes": {},
+                "_local": local,
+            }
+
+    series = [by_hour[k] for k in sorted(by_hour)]
+    previous: Optional[Dict[str, Any]] = None
+    for row in series:
+        local: datetime = row.pop("_local")
+        row["load"] = False
+        row["withdrawn"] = None
+        row["withdrawn_gap"] = False
+        row["withdrawn_estimated"] = True
+        if previous is not None:
+            prev_local: datetime = previous["_local_keep"]
+            gap_h = (local - prev_local).total_seconds() / 3600.0
+            row["withdrawn_gap"] = gap_h > max_gap_hours
+            jump = row["balance"] - previous["balance"]
+            if jump >= 10_000_000 and row["balance"] >= previous["balance"] * 1.15:
+                row["load"] = True
+            else:
+                row["withdrawn"] = max(0.0, previous["balance"] - row["balance"])
+        row["_local_keep"] = local
+        previous = row
+    for row in series:
+        row.pop("_local_keep", None)
     return series
