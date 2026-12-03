@@ -332,7 +332,7 @@
     return days;
   }
 
-  /** Пересчёт «Снято» внутри выбранного дня (без вчерашней точки). */
+  /** Пересчёт «Снято» внутри выбранного дня по каждому опросу (~15 мин). */
   function hourlyForDay(all, day) {
     const rows = (all || []).filter((r) => hourDayKey(r) === day).map((r) => ({ ...r }));
     let prev = null;
@@ -341,9 +341,11 @@
       r.withdrawn_gap = false;
       r.eod_only = false;
       if (prev && !r.load) {
-        const h0 = parseInt((String(prev.day).match(/ (\d{2}):/) || [])[1], 10);
-        const h1 = parseInt((String(r.day).match(/ (\d{2}):/) || [])[1], 10);
-        r.withdrawn_gap = !(Number.isFinite(h0) && Number.isFinite(h1) && (h1 - h0 + 24) % 24 === 1);
+        const m0 = String(prev.day).match(/ (\d{2}):(\d{2})/);
+        const m1 = String(r.day).match(/ (\d{2}):(\d{2})/);
+        let gapMin = 999;
+        if (m0 && m1) gapMin = (parseInt(m1[1], 10) * 60 + parseInt(m1[2], 10)) - (parseInt(m0[1], 10) * 60 + parseInt(m0[2], 10));
+        r.withdrawn_gap = gapMin > 45 || gapMin < 0;
         r.withdrawn = Math.max(0, (prev.balance || 0) - (r.balance || 0));
       }
       prev = r;
@@ -432,7 +434,7 @@
     } else if (hourly && series.coverage === 'empty') {
       srcHint = `На ${ruDay(chartHourDay)} нет ни опросов, ни суточного остатка BTech.`;
     } else if (hourly) {
-      srcHint = `День ${ruDay(chartHourDay)} · наши опросы по часам (${h.length} точ.). BTech почасово не отдаёт.`;
+      srcHint = `День ${ruDay(chartHourDay)} · опросы ~15 мин (${h.length} точ.). Наведите курсор — остаток на это время. Маркеры на линии скрыты.`;
     } else if (series.source === 'snapshots') {
       srcHint = 'По снимкам в нашей базе (полная история BTech ещё не загружена).';
     } else {
@@ -544,8 +546,8 @@
     const series = chartSeries(d);
     const rows = series.rows;
     const hourly = series.mode === 'hour';
-    drawLine(balance, rows, 'balance', { title: hourly ? 'Остаток по часам' : 'Остаток по дням', dots: true, hourly });
-    if (withdrawn) drawLine(withdrawn, rows, 'withdrawn', { title: hourly ? 'Снятия по часам' : 'Снятия по дням', hourly });
+    drawLine(balance, rows, 'balance', { title: hourly ? 'Остаток по опросам' : 'Остаток по дням', dots: !hourly, hourly });
+    if (withdrawn) drawLine(withdrawn, rows, 'withdrawn', { title: hourly ? 'Снятия по опросам' : 'Снятия по дням', dots: false, hourly });
   }
 
   function renderChart(d) {

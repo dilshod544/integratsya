@@ -115,15 +115,16 @@ def daily_series(
 def snapshot_hourly_series(
     snapshots: Iterable[Dict[str, Any]],
     tz_name: str = "Asia/Tashkent",
-    max_gap_hours: float = 3.0,
+    max_gap_hours: float = 0.75,
 ) -> List[Dict[str, Any]]:
-    """Ряд по часам из наших опросов (atm_snapshots): остаток и падение к предыдущей точке.
+    """Ряд из наших опросов (~15 мин): каждая точка — один poll.
 
-    BTech hourly не отдаёт — только то, что успел собрать коллектор (~15 мин).
-    На каждый локальный час берём последний снимок. presented/rejected здесь нет.
+    BTech почасово не отдаёт. На графике линия без обязательных маркеров;
+    курсор показывает остаток на время конкретного опроса (например 14:15).
+    presented/rejected здесь нет. max_gap_hours по умолчанию 45 мин (3 интервала).
     """
     tz = ZoneInfo(tz_name)
-    by_hour: Dict[str, Dict[str, Any]] = {}
+    series: List[Dict[str, Any]] = []
     for s in snapshots:
         bal = s.get("cdm_total_uzs")
         at = parse_dt(s.get("polled_at"))
@@ -132,21 +133,18 @@ def snapshot_hourly_series(
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
         local = at.astimezone(tz)
-        key = local.replace(minute=0, second=0, microsecond=0).isoformat()
-        prev = by_hour.get(key)
-        if prev is None or local >= prev["_local"]:
-            by_hour[key] = {
-                "day": key[:16].replace("T", " "),  # YYYY-MM-DD HH:MM for axis/tip
-                "at": at.isoformat(),
-                "balance": float(bal),
-                "presented": None,
-                "dispensed": None,
-                "rejected": None,
-                "notes": {},
-                "_local": local,
-            }
+        series.append({
+            "day": local.strftime("%Y-%m-%d %H:%M"),
+            "at": at.isoformat(),
+            "balance": float(bal),
+            "presented": None,
+            "dispensed": None,
+            "rejected": None,
+            "notes": {},
+            "_local": local,
+        })
+    series.sort(key=lambda r: r["_local"])
 
-    series = [by_hour[k] for k in sorted(by_hour)]
     previous: Optional[Dict[str, Any]] = None
     for row in series:
         local: datetime = row.pop("_local")

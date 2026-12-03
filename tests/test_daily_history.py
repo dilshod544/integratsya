@@ -76,21 +76,22 @@ def test_reject_and_gap_flags():
     assert row["presented"] == 10_000_000 and row["rejected"] == 1_000_000
 
 
-def test_snapshot_hourly_series_uses_balance_drop():
+def test_snapshot_hourly_series_keeps_each_poll():
     tz = timezone.utc
     snaps = [
         {"polled_at": datetime(2026, 11, 16, 10, 5, tzinfo=tz), "cdm_total_uzs": 8_000_000},
-        {"polled_at": datetime(2026, 11, 16, 10, 50, tzinfo=tz), "cdm_total_uzs": 7_500_000},  # same hour → last wins
-        {"polled_at": datetime(2026, 11, 16, 11, 10, tzinfo=tz), "cdm_total_uzs": 7_000_000},
+        {"polled_at": datetime(2026, 11, 16, 10, 20, tzinfo=tz), "cdm_total_uzs": 7_500_000},
+        {"polled_at": datetime(2026, 11, 16, 10, 35, tzinfo=tz), "cdm_total_uzs": 7_000_000},
         {"polled_at": datetime(2026, 11, 16, 15, 0, tzinfo=tz), "cdm_total_uzs": 6_500_000},  # gap
         {"polled_at": datetime(2026, 11, 16, 16, 0, tzinfo=tz), "cdm_total_uzs": 260_000_000},  # load
     ]
-    series = dh.snapshot_hourly_series(snaps, "UTC", max_gap_hours=3.0)
-    assert len(series) == 4
-    assert series[0]["balance"] == 7_500_000 and series[0]["withdrawn"] is None
-    assert series[1]["withdrawn"] == 500_000 and series[1]["withdrawn_gap"] is False
-    assert series[2]["withdrawn"] == 500_000 and series[2]["withdrawn_gap"] is True
-    assert series[3]["load"] is True and series[3]["withdrawn"] is None
+    series = dh.snapshot_hourly_series(snaps, "UTC", max_gap_hours=0.75)
+    assert len(series) == 5
+    assert series[0]["day"].endswith("10:05") and series[0]["withdrawn"] is None
+    assert series[1]["day"].endswith("10:20") and series[1]["withdrawn"] == 500_000
+    assert series[2]["withdrawn"] == 500_000 and series[2]["withdrawn_gap"] is False
+    assert series[3]["withdrawn"] == 500_000 and series[3]["withdrawn_gap"] is True
+    assert series[4]["load"] is True and series[4]["withdrawn"] is None
 
 
 def test_snapshot_hourly_accepts_string_timestamps():
