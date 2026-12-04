@@ -27,6 +27,7 @@ K — стоимость выезда, r — дневная стоимость �
 from __future__ import annotations
 
 import statistics
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -222,103 +223,338 @@ def _median(xs: List[float]) -> Optional[float]:
     return statistics.median(xs) if xs else None
 
 
-def savings_summary(days: int = 90) -> Dict[str, Any]:
-    settings = get_settings()
-    econ = settings["values"]
-    cycles = compute_cycles(days)
-    valid = [c for c in cycles if c["valid"]]
-    money = econ.get("trip_cost_uzs") is not None and econ.get("cost_of_funds_pct") is not None
+# ─────────────────────────── Бэктест: факт банка vs наша логика ───────────────────────────
+#
+# По каждому банкомату берём реальные дни из отчётов BTech:
+#   d_t — сколько выдано за день; факт банка — остаток на конец дня и дни выездов.
+# Затем прогоняем на тех же днях нашу политику, ничего не зная о будущем:
+#   ŵ_t — средний спрос за 14 дней ДО дня t; запас S = safety_days · ŵ_t;
+#   цикл T = √(2K / (ŵ·r)) в границах [min_cycle_days, max_cycle_days]  (K — выезд к ЭТОМУ банкомату
+#   по дорогам от филиала, r — дневная ставка); загрузка L = ŵ·T + S, не больше вместимости;
+#   утром дня t едем, только если до конца дня денег может не хватить: остаток < ŵ_t + S.
+# Если у банка банкомат стоял пустым, реальный спрос был больше выданного — для системы в такие дни
+# спрос берём max(d_t, ŵ_t), чтобы не выигрывать на «урезанных» днях.
+# Затраты: выезды × K + стоимость денег r × остаток за каждый день (+ упущенный доход, если задан).
 
-    # Освобождаемые деньги — средневзвешенно по времени для каждого банкомата, затем сумма по сети.
-    per_atm: Dict[int, Dict[str, Any]] = {}
-    for c in valid:
-        p = per_atm.setdefault(int(c["atm_id"]), {"atm_id": c["atm_id"], "tid": c["tid"], "address": c["address"],
-                                                    "days": 0.0, "bank_cash_d": 0.0, "sys_cash_d": 0.0,
-                                                    "bank_trips": 0, "sys_trips": 0.0, "cycles": 0,
-                                                    "cashout_hours": 0.0, "lost_withdrawals": 0.0,
-                                                    "saving": 0.0, "carrying_saving": 0.0})
-        p["days"] += c["days"]
-        p["cycles"] += 1
-        p["bank_cash_d"] += c["bank_avg_cash"] * c["days"]
-        p["sys_cash_d"] += c["system_avg_cash"] * c["days"]
-        p["bank_trips"] += 1
-        p["sys_trips"] += c["days"] / c["system_cycle_days"]
-        p["cashout_hours"] += c["cashout_hours"]
-        p["lost_withdrawals"] += c["lost_withdrawals"]
-        p["saving"] += c["saving"] or 0.0
-        p["carrying_saving"] += c["carrying_saving"] or 0.0
-    atms = []
-    for p in per_atm.values():
-        p["bank_avg_cash"] = p.pop("bank_cash_d") / p["days"]
-        p["system_avg_cash"] = p.pop("sys_cash_d") / p["days"]
-        p["freed_cash"] = p["bank_avg_cash"] - p["system_avg_cash"]
-        atms.append(p)
-    atms.sort(key=lambda p: -(p["saving"] if money else p["freed_cash"]))
+WARMUP_DAYS = 14
+OPTIMAL_MIN_CYCLE = 3.0     # сценарий «по формуле»: ездим так часто, как выгодно, но не чаще раза в 3 дня
+MIN_WARMUP = 7
+MIN_SIM_DAYS = 21
+LOAD_JUMP = 0.05             # рост остатка за день > 5 % вместимости — была загрузка
+BROKEN_SHARE = 0.05
+BROKEN_DAYS_SHARE = 0.10
+EMPTY_SHARE = 0.01            # остаток на конец дня < 1 % вместимости — банкомат пустой
+_CACHE: Dict[str, Any] = {}
+_CACHE_SEC = 600
 
-    total_days = sum(c["days"] for c in valid)
+
+def simulate_policy(
+    demand: List[float],
+    *,
+    warmup: List[float],
+    start_balance: Optional[float],
+    capacity: float,
+    trip_cost: float,
+    cost_of_funds_pct: float,
+    safety_days: float,
+    min_cycle: float,
+    max_cycle: float,
+    default_cycle: float,
+    bank_empty: Optional[List[bool]] = None,
+) -> Dict[str, Any]:
+    """Как грузила бы наша система на реальном спросе по дням. Возвращает остатки, выезды, пустые дни."""
+    hist = list(warmup)
+    b = start_balance
+    ends: List[float] = []
+    trip_days: List[int] = []
+    loads: List[float] = []
+    unmet = 0.0
+    empty_days = 0
+    for i, d in enumerate(demand):
+        recent = hist[-WARMUP_DAYS:]
+        w = sum(recent) / len(recent) if recent else d
+        safety = safety_days * w
+        if b is None or b < w + safety:
+            t, _ = optimal_cycle(w, trip_cost, cost_of_funds_pct, default_cycle, min_cycle, max_cycle)
+            load = min(capacity, w * t + safety) if w > 0 else min(capacity, safety)
+            if b is None or load > b:
+                b = load
+                trip_days.append(i)
+                loads.append(load)
+        need = max(d, w) if bank_empty and bank_empty[i] else d
+        if need > b:
+            unmet += need - b
+            empty_days += 1
+            b = 0.0
+        else:
+            b -= need
+        ends.append(b)
+        hist.append(need)
+    return {"ends": ends, "trip_days": trip_days, "loads": loads, "unmet": unmet, "empty_days": empty_days,
+            "avg_cash": sum(ends) / len(ends) if ends else 0.0}
+
+
+_BANK_SQL = """
+SELECT atm_id, day, SUM(count::float8 * nominal) AS balance
+  FROM btech_balance_daily
+ WHERE currency = 'UZS' AND cassette_type = 'BILLCASSETTE' AND day >= %(since)s AND day < %(until)s
+ GROUP BY 1, 2
+"""
+_TRIPS_SQL = """
+SELECT atm_id, (started_at AT TIME ZONE %(tz)s)::date AS day, MAX(loaded_uzs) AS loaded
+  FROM btech_encashments
+ WHERE started_at >= %(since_ts)s AND (finished_at IS NULL OR finished_at - started_at >= interval '30 minutes')
+ GROUP BY 1, 2
+"""
+
+
+def _as_date(v):
+    from datetime import date as _date
+    return v if isinstance(v, _date) and not isinstance(v, datetime) else _date.fromisoformat(str(v)[:10])
+
+
+def _backtest(days: int, min_cycle: Optional[float] = None) -> Dict[str, Any]:
+    from datetime import date as _date
+    from zoneinfo import ZoneInfo
+
+    from atm_monitor.config import settings as atm_settings
+    from atm_monitor.forecast import turnover_history
+
+    import pandas as pd
+
+    from .incassation_plan import _trip_costs
+
+    settings_ = get_settings()
+    econ = settings_["values"]
+    pct = econ.get("cost_of_funds_pct")
+    r_day = pct / 100.0 / 365.0 if pct else 0.0
     inc_pct = econ.get("withdrawal_income_pct")
-    lost_w = sum(c["lost_withdrawals"] for c in valid)
+    safety_days = float(econ.get("safety_days") or 0.0)
+    min_c = float(min_cycle if min_cycle is not None else (econ.get("min_cycle_days") or 10))
+    max_c = float(econ.get("max_cycle_days") or 15)
+    default_c = float(econ.get("default_cycle_days") or 7)
+
+    tz = ZoneInfo(atm_settings.TIMEZONE)
+    today = pd.Timestamp(datetime.now(tz).date())
+    with atm_connect() as conn:
+        turnover = turnover_history(conn, days + WARMUP_DAYS, today)
+        since = (today - pd.Timedelta(days=days + WARMUP_DAYS)).date()
+        bank = conn.execute(_BANK_SQL, {"since": since, "until": today.date()}).fetchall()
+        trips = conn.execute(_TRIPS_SQL, {"tz": atm_settings.TIMEZONE,
+                                          "since_ts": datetime.now(timezone.utc) - timedelta(days=days + WARMUP_DAYS + 1)}).fetchall()
+        caps = capacity_by_atm(conn, 0)
+        meta = {int(r["id"]): r for r in conn.execute("SELECT id, tid, address, place FROM atms").fetchall()}
+
+    road = _trip_costs(econ)
+    fixed = econ.get("trip_cost_uzs")
+    median_road = statistics.median(road.values()) if road else None
+    window_start = today - pd.Timedelta(days=days)
+
+    bal: Dict[int, Dict[_date, float]] = {}
+    for r in bank:
+        bal.setdefault(int(r["atm_id"]), {})[_as_date(r["day"])] = float(r["balance"] or 0)
+    trip_set: Dict[int, set] = {}
+    max_loaded: Dict[int, float] = {}
+    for r in trips:
+        trip_set.setdefault(int(r["atm_id"]), set()).add(_as_date(r["day"]))
+        if r["loaded"]:
+            max_loaded[int(r["atm_id"])] = max(max_loaded.get(int(r["atm_id"]), 0.0), float(r["loaded"]))
+
+    atms, skipped = [], {}
+    months: Dict[str, Dict[str, float]] = {}
+
+    def skip(reason: str) -> None:
+        skipped[reason] = skipped.get(reason, 0) + 1
+
+    for atm_id, g in (turnover.groupby("atm_id") if not turnover.empty else []):
+        atm_id = int(atm_id)
+        series = {ts.date(): float(v) for ts, v in zip(g["day"], g["withdrawal"])}
+        b = bal.get(atm_id, {})
+        warm = [series[d] for d in sorted(series) if pd.Timestamp(d) < window_start]
+        sim_days = [d for d in sorted(series) if pd.Timestamp(d) >= window_start and d in b]
+        if len(warm) < MIN_WARMUP:
+            # мало истории до окна — первые дни окна уходят на разгон оценки спроса
+            extra = sim_days[:MIN_WARMUP - len(warm)]
+            warm += [series[d] for d in extra]
+            sim_days = sim_days[len(extra):]
+        if len(sim_days) < MIN_SIM_DAYS:
+            skip("мало дней в отчётах BTech")
+            continue
+        demand = [series[d] for d in sim_days]
+        if sum(demand) <= 0:
+            skip("снятий не было")
+            continue
+        bank_end = [b[d] for d in sim_days]
+        cap = max(caps.get(atm_id) or 0.0, max_loaded.get(atm_id, 0.0), max(bank_end))
+        if cap <= 0:
+            skip("неизвестна вместимость")
+            continue
+        k = road.get(atm_id) or median_road or fixed
+        if not k:
+            skip("нет стоимости выезда")
+            continue
+        prev_day = sim_days[0] - timedelta(days=1)
+        # Остаток BTech должен сходиться с выдачей: нельзя выдать больше, чем было, без загрузки.
+        # У рециклеров и банкоматов с кассетами без номинала цепочка не сходится — их не сравниваем.
+        prev, broken = b.get(prev_day), 0
+        for end, out in zip(bank_end, demand):
+            if prev is not None and prev - out < -BROKEN_SHARE * cap and end <= EMPTY_SHARE * cap:
+                broken += 1
+            prev = end
+        if broken > BROKEN_DAYS_SHARE * len(sim_days):
+            skip("остаток в отчётах BTech не сходится с выдачей (рециркуляция или кассеты без номинала)")
+            continue
+        bank_empty = [x <= EMPTY_SHARE * cap for x in bank_end]
+        sim = simulate_policy(
+            demand, warmup=warm, start_balance=b.get(prev_day, bank_end[0] + demand[0]), capacity=cap,
+            trip_cost=k, cost_of_funds_pct=pct, safety_days=safety_days,
+            min_cycle=min_c, max_cycle=max_c, default_cycle=default_c, bank_empty=bank_empty,
+        )
+        n = len(sim_days)
+        # Выезды банка: инкассации BTech + дни, когда в банкомат явно доложили деньги
+        # (остаток к концу дня вырос больше, чем на 5 % вместимости, с учётом выданного за день).
+        loaded_days = set(trip_set.get(atm_id, set()))
+        prev = b.get(prev_day)
+        for d, end, out in zip(sim_days, bank_end, demand):
+            if prev is not None and end - prev + out > LOAD_JUMP * cap:
+                loaded_days.add(d)
+            prev = end
+        trip_set[atm_id] = loaded_days
+        bank_trip_days = [d for d in sim_days if d in loaded_days]
+        # упущенный спрос банка: в пустые дни клиенты хотели примерно столько же, сколько обычно
+        hist = list(warm)
+        bank_unmet = 0.0
+        for d_, empty in zip(demand, bank_empty):
+            w = sum(hist[-WARMUP_DAYS:]) / len(hist[-WARMUP_DAYS:]) if hist else d_
+            if empty:
+                bank_unmet += max(0.0, w - d_)
+            hist.append(max(d_, w) if empty else d_)
+        lost = (lambda u: u * inc_pct / 100.0) if inc_pct else (lambda u: 0.0)
+        bank_carry = r_day * sum(bank_end)
+        sys_carry = r_day * sum(sim["ends"])
+        bank_cost = len(bank_trip_days) * k + bank_carry + lost(bank_unmet)
+        sys_cost = len(sim["trip_days"]) * k + sys_carry + lost(sim["unmet"])
+        for i, d in enumerate(sim_days):
+            m = months.setdefault(d.strftime("%Y-%m"), {"month": d.strftime("%Y-%m"), "bank_cost": 0.0, "system_cost": 0.0,
+                                                       "bank_trips": 0, "system_trips": 0, "freed_cash_days": 0.0, "days": 0})
+            m["bank_cost"] += r_day * bank_end[i] + (k if d in trip_set.get(atm_id, set()) else 0.0)
+            m["system_cost"] += r_day * sim["ends"][i] + (k if i in sim["trip_days"] else 0.0)
+            m["bank_trips"] += 1 if d in trip_set.get(atm_id, set()) else 0
+            m["system_trips"] += 1 if i in sim["trip_days"] else 0
+            m["freed_cash_days"] += bank_end[i] - sim["ends"][i]
+            m["days"] += 1
+        a = meta.get(atm_id) or {}
+        atms.append({
+            "atm_id": atm_id, "tid": a.get("tid"), "address": a.get("address") or a.get("place"),
+            "days": n, "capacity": cap, "trip_cost": k, "trip_cost_source": "road" if atm_id in road else "median",
+            "demand_per_day": sum(demand) / n,
+            "bank_avg_cash": sum(bank_end) / n, "system_avg_cash": sim["avg_cash"],
+            "freed_cash": sum(bank_end) / n - sim["avg_cash"],
+            "bank_trips": len(bank_trip_days), "sys_trips": len(sim["trip_days"]),
+            "system_avg_load": sum(sim["loads"]) / len(sim["loads"]) if sim["loads"] else None,
+            "bank_empty_days": sum(bank_empty), "system_empty_days": sim["empty_days"],
+            "bank_unmet": bank_unmet, "system_unmet": sim["unmet"],
+            "bank_trip_cost": len(bank_trip_days) * k, "system_trip_cost": len(sim["trip_days"]) * k,
+            "bank_carry": bank_carry, "system_carry": sys_carry,
+            "bank_cost": bank_cost, "system_cost": sys_cost, "saving": bank_cost - sys_cost,
+            "cycles": len(bank_trip_days),
+        })
+    atms.sort(key=lambda x: -x["saving"])
+    return {"atms": atms, "skipped": skipped, "months": months, "econ": econ, "settings": settings_,
+            "inc_pct": inc_pct, "road_atms": len(road)}
+
+
+def savings_summary(days: int = 90) -> Dict[str, Any]:
+    key = f"summary:{days}"
+    hit = _CACHE.get(key)
+    if hit and time.time() - hit[0] < _CACHE_SEC:
+        return hit[1]
+    bt = _backtest(days)
+    atms, econ = bt["atms"], bt["econ"]
+    # Что было бы без правила «не чаще раза в N дней»: цикл только по формуле (от 3 дней).
+    alt_min = OPTIMAL_MIN_CYCLE
+    alt = _backtest(days, min_cycle=alt_min) if float(econ.get("min_cycle_days") or 10) > alt_min else None
+    tot = lambda f: sum(a[f] for a in atms)
+    atm_days = tot("days") if atms else 0
     potential = {
-        "cycles": len(valid),
-        "atms": len(per_atm),
-        "atm_days": round(total_days, 1),
-        "bank_avg_cash": sum(p["bank_avg_cash"] for p in atms),
-        "system_avg_cash": sum(p["system_avg_cash"] for p in atms),
-        "freed_cash": sum(p["freed_cash"] for p in atms),
-        "bank_trips": sum(p["bank_trips"] for p in atms),
-        "system_trips": round(sum(p["sys_trips"] for p in atms), 1),
-        "cashout_hours": round(sum(c["cashout_hours"] for c in valid), 1),
-        "lost_withdrawals": lost_w,
-        "lost_income": lost_w * inc_pct / 100.0 if inc_pct is not None else None,
-        "saving": sum(c["saving"] for c in valid) if money else None,
-        "carrying_saving": sum(c["carrying_saving"] for c in valid) if econ.get("cost_of_funds_pct") is not None else None,
-        "bank_cost": sum(c["bank_cost"] for c in valid) if money else None,
-        "system_cost": sum(c["system_cost"] for c in valid) if money else None,
-        "by_method": {m: sum(1 for c in valid if c["method"] == m) for m in ("recorded", "backtest")},
+        "atms": len(atms),
+        "cycles": tot("bank_trips"),
+        "atm_days": atm_days,
+        "bank_avg_cash": tot("bank_avg_cash"),
+        "system_avg_cash": tot("system_avg_cash"),
+        "freed_cash": tot("freed_cash"),
+        "bank_trips": tot("bank_trips"),
+        "system_trips": tot("sys_trips"),
+        "bank_trip_cost": tot("bank_trip_cost"),
+        "system_trip_cost": tot("system_trip_cost"),
+        "bank_carry": tot("bank_carry"),
+        "system_carry": tot("system_carry"),
+        "carrying_saving": tot("bank_carry") - tot("system_carry"),
+        "trip_saving": tot("bank_trip_cost") - tot("system_trip_cost"),
+        "bank_cost": tot("bank_cost"),
+        "system_cost": tot("system_cost"),
+        "saving": tot("saving"),
+        "bank_empty_days": tot("bank_empty_days"),
+        "system_empty_days": tot("system_empty_days"),
+        "bank_unmet": tot("bank_unmet"),
+        "system_unmet": tot("system_unmet"),
+        "lost_income_saving": (tot("bank_unmet") - tot("system_unmet")) * bt["inc_pct"] / 100.0 if bt["inc_pct"] else None,
+        "avg_trip_cost": tot("trip_cost") / len(atms) if atms else None,
+        "road_atms": sum(1 for a in atms if a["trip_cost_source"] == "road"),
     }
-    # «в месяц» по сети: экономия за наблюдаемые банкомато-дни, приведённая к 30 дням каждого банкомата
-    if potential["saving"] is not None and total_days:
-        potential["saving_per_month"] = potential["saving"] / total_days * 30 * len(per_atm)
-
-    realized = _realized(valid, money)
-
-    months: Dict[str, Dict[str, Any]] = {}
-    for c in valid:
-        key = c["end"][:7]
-        m = months.setdefault(key, {"month": key, "cycles": 0, "saving": 0.0, "freed_cash_days": 0.0, "days": 0.0,
-                                     "cashout_hours": 0.0, "bank_trips": 0, "system_trips": 0.0})
-        m["cycles"] += 1
-        m["saving"] += c["saving"] or 0.0
-        m["freed_cash_days"] += c["freed_cash"] * c["days"]
-        m["days"] += c["days"]
-        m["cashout_hours"] += c["cashout_hours"]
-        m["bank_trips"] += 1
-        m["system_trips"] += c["days"] / c["system_cycle_days"]
+    period = max((a["days"] for a in atms), default=0)
+    potential["period_days"] = period
+    potential["saving_per_month"] = potential["saving"] / period * 30 if period else None
+    potential["saving_per_year"] = potential["saving"] / period * 365 if period else None
     by_month = []
-    for m in sorted(months.values(), key=lambda x: x["month"]):
-        m["avg_freed_cash_per_atm"] = m.pop("freed_cash_days") / m["days"] if m["days"] else 0.0
-        if not money:
-            m["saving"] = None
-        by_month.append(m)
-
-    skipped: Dict[str, int] = {}
-    for c in cycles:
-        if not c["valid"]:
-            skipped[c.get("skip_reason") or "—"] = skipped.get(c.get("skip_reason") or "—", 0) + 1
-
-    return {
+    for m in sorted(bt["months"].values(), key=lambda x: x["month"]):
+        by_month.append({**{k: v for k, v in m.items() if k != "freed_cash_days"},
+                         "saving": m["bank_cost"] - m["system_cost"],
+                         "avg_freed_cash_per_atm": m["freed_cash_days"] / m["days"] if m["days"] else 0.0})
+    out = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
+        "method": "backtest_btech_daily",
         "period_days": days,
-        "settings": settings,
-        "money_available": money,
+        "settings": bt["settings"],
+        "money_available": bool(econ.get("cost_of_funds_pct")) and bool(potential["avg_trip_cost"]),
+        "params": {
+            "cost_of_funds_pct": econ.get("cost_of_funds_pct"), "vehicle_hour_cost_uzs": econ.get("vehicle_hour_cost_uzs"),
+            "stop_service_min": econ.get("stop_service_min"), "safety_days": econ.get("safety_days"),
+            "min_cycle_days": econ.get("min_cycle_days"), "max_cycle_days": econ.get("max_cycle_days"),
+            "withdrawal_income_pct": econ.get("withdrawal_income_pct"),
+        },
         "potential": potential,
-        "realized": realized,
+        "realized": _realized_summary(days),
+        "scenario_optimal": None if alt is None else {
+            "min_cycle_days": alt_min, "max_cycle_days": econ.get("max_cycle_days"),
+            "saving": sum(a["saving"] for a in alt["atms"]),
+            "saving_per_year": sum(a["saving"] for a in alt["atms"]) / period * 365 if period else None,
+            "system_trips": sum(a["sys_trips"] for a in alt["atms"]),
+            "system_avg_cash": sum(a["system_avg_cash"] for a in alt["atms"]),
+            "system_empty_days": sum(a["system_empty_days"] for a in alt["atms"]),
+            "atms": len(alt["atms"]),
+        },
         "by_month": by_month,
         "atms": atms[:500],
-        "cycles_total": len(cycles),
-        "skipped": skipped,
+        "skipped": bt["skipped"],
         "now": _current_cash_vs_plan(),
     }
+    _CACHE[key] = (time.time(), out)
+    return out
+
+
+def _realized_summary(days: int) -> Dict[str, Any]:
+    with atm_connect() as conn:
+        n = conn.execute(
+            "SELECT COUNT(*) AS n FROM atm_incassations WHERE followed_plan AND at >= now() - %s * interval '1 day'",
+            (days,),
+        ).fetchone()["n"]
+    if not n:
+        return {"cycles": 0, "saving": None, "freed_cash": None, "note": "Ещё нет инкассаций, выполненных по принятому плану."}
+    cycles = compute_cycles(days)
+    valid = [c for c in cycles if c["valid"]]
+    money = get_settings()["values"].get("cost_of_funds_pct") is not None
+    return _realized(valid, money)
 
 
 def _realized(valid: List[Dict[str, Any]], money: bool) -> Dict[str, Any]:

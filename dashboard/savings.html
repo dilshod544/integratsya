@@ -81,10 +81,10 @@
 <main>
   <div class="hero" id="hero"></div>
   <div class="grid2">
-    <div class="card"><h2><i data-lucide="scale"></i> Банк (факт) и система на тех же циклах</h2><div id="compare"></div></div>
-    <div class="card"><h2><i data-lucide="calendar-range"></i> По месяцам</h2><canvas id="chart" height="220"></canvas></div>
+    <div class="card"><h2><i data-lucide="scale"></i> Банк (факт) и наша логика на тех же днях</h2><div id="compare"></div></div>
+    <div class="card"><h2><i data-lucide="calendar-range"></i> Затраты по месяцам</h2><canvas id="chart" height="220"></canvas></div>
   </div>
-  <div class="card" style="margin-bottom:14px"><h2><i data-lucide="list"></i> Где больше всего лишних денег</h2><div id="atms"></div></div>
+  <div class="card" style="margin-bottom:14px"><h2><i data-lucide="list"></i> Где экономия больше всего</h2><div id="atms"></div></div>
   <div class="card" id="settings" style="margin-bottom:14px">
     <h2><i data-lucide="sliders-horizontal"></i> Параметры банка</h2>
     <div class="muted" style="font-size:12.5px;margin-bottom:12px">Без стоимости денег и стоимости выезда экономия показывается только в натуральных величинах
@@ -95,21 +95,20 @@
   <div class="card">
     <details class="method">
       <summary>Как считается (методика)</summary>
-      <p><b>Цикл</b> — время между двумя фактическими загрузками банкомата. Загрузки находятся по данным BTech: смена суммы загрузки
-        (<code>cdmInitialAmount</code>) или резкий рост остатка; при снятии кассет «до» берётся остаток перед снятием.</p>
+      <p>Это <b>бэктест на реальных данных</b>: по каждому банкомату берём дни из отчётов BTech — сколько выдано за день и остаток
+        на конец дня — и проигрываем на тех же днях, как грузила бы наша система. Будущее система не знает.</p>
       <ul>
-        <li><b>Банк (факт):</b> средний <i>доступный</i> остаток за цикл по каждому опросу (неисправные кассеты не считаются), 1 выезд за цикл,
-          часы, когда банкомат был онлайн без денег.</li>
-        <li><b>Система:</b> сумма из рекомендации, записанной <i>до</i> этой загрузки. Для циклов до запуска системы — бэктест той же формулой
-          только по спросу за 14 дней <i>до</i> начала цикла (без знания будущего). Затем эта сумма проверяется на <i>реальном</i> спросе цикла:
-          хватит на <code>T = (L − S) / w</code> дней, средний остаток <code>S + (L − S) / 2</code>.</li>
-        <li><b>Затраты в день:</b> <code>K / T + r · средний остаток</code>, где K — стоимость выезда, r — дневная стоимость денег.
-          Экономия = (затраты банка − затраты системы) × длина цикла.</li>
-        <li><b>Освобождаемые деньги</b> — насколько меньше наличных в среднем держали бы банкоматы. Это не зависит от ставок: деньги можно
-          не выдавать из хранилища или разместить.</li>
-        <li><b>Реализовано</b> — циклы, начатые загрузкой по плану, который бригада <i>приняла</i> на странице «План инкассаций»:
-          их фактические затраты сравниваются с медианой циклов этого же банкомата без плана.</li>
-        <li>Цикл не оценивается, если опросами покрыто меньше половины его времени или снятий не было.</li>
+        <li><b>Банк (факт):</b> остаток на конец каждого дня; выезд — инкассация в BTech или день, когда остаток вырос больше чем на 5 % вместимости;
+          день без денег — остаток меньше 1 % вместимости.</li>
+        <li><b>Наша логика:</b> спрос <code>ŵ</code> — среднее за 14 дней <i>до</i> текущего дня; запас <code>S = ŵ × страховой запас</code>;
+          цикл <code>T = √(2K / (ŵ·r))</code> в границах «минимальный/максимальный цикл»; загрузка <code>L = ŵ·T + S</code>, не больше вместимости.
+          Едем утром, только если до вечера денег может не хватить (остаток &lt; ŵ + S).</li>
+        <li><b>K</b> — выезд к этому банкомату: время в пути от ближайшего филиала по дорогам туда и обратно + время на точке × цена часа машины.
+          <b>r</b> — стоимость денег в день (ставка / 365).</li>
+        <li><b>Затраты</b> = выезды × K + r × остаток за каждый день + доход со снятия, который не получили, пока банкомат пустой.
+          В дни, когда у банка банкомат был пустым, для нашей логики берётся обычный спрос, а не урезанная выдача.</li>
+        <li>Не сравниваются банкоматы, у которых меньше 21 дня в отчётах, и те, где остаток BTech не сходится с выдачей
+          (рециклеры, кассеты без номинала).</li>
       </ul>
     </details>
   </div>
@@ -123,54 +122,65 @@
   const na = (txt) => `<div class="na">${txt}</div>`;
 
   function render() {
-    const d = DATA, p = d.potential, money = d.money_available, s = d.settings;
-    document.getElementById('sub').textContent = `${p.cycles} циклов инкассации · ${p.atms} банкоматов · ${fmtN(p.atm_days)} банкомато-дней за ${d.period_days} дн.` +
-      (d.skipped && Object.keys(d.skipped).length ? ` · не оценено: ${Object.entries(d.skipped).map(([k, v]) => `${v} (${k})`).join(', ')}` : '');
-    const missing = s.items.filter((i) => s.missing.includes(i.key)).map((i) => i.label.toLowerCase());
+    const d = DATA, p = d.potential, s = d.settings, pr = d.params || {}, alt = d.scenario_optimal;
+    const skipped = Object.entries(d.skipped || {}).map(([k, v]) => `${v} — ${k}`).join('; ');
+    document.getElementById('sub').textContent = `Бэктест по отчётам BTech · ${p.atms} банкоматов · ${fmtN(p.period_days)} дн.`
+      + ` · выезд ≈ ${fmtM(p.avg_trip_cost)} сум (дороги от филиала, ${fmtN(pr.vehicle_hour_cost_uzs)} сум/ч) · деньги ${fmtN(pr.cost_of_funds_pct, 1)}% годовых`;
+    const pctOf = (a, b) => b ? Math.round(100 * a / b) : 0;
     document.getElementById('hero').innerHTML = `
-      <div class="kpi good"><div class="label">Экономия за период (потенциал)</div>
-        ${p.saving != null ? `<div class="value">${fmtM(p.saving)} сум</div><div class="sub">≈ ${fmtM(p.saving_per_month)} в месяц по сети · выезды + стоимость денег</div>`
-          : na('Нужны: ' + escapeHtml(missing.filter((m) => !m.includes('доход')).join(', ') || '—')) + '<div class="sub"><a href="#settings">Задать параметры</a></div>'}</div>
-      <div class="kpi good"><div class="label">Можно освободить наличных</div><div class="value">${fmtM(p.freed_cash)}</div>
-        <div class="sub">в среднем по сети: банк держит ${fmtM(p.bank_avg_cash)}, системе хватило бы ${fmtM(p.system_avg_cash)}</div></div>
-      <div class="kpi"><div class="label">Выезды за период</div><div class="value">${fmtN(p.bank_trips)} → ${fmtN(p.system_trips, 1)}</div>
-        <div class="sub">факт банка → по плану системы на том же спросе</div></div>
-      <div class="kpi ${p.cashout_hours > 0 ? 'bad' : ''}"><div class="label">Простой без денег (факт)</div><div class="value">${fmtN(p.cashout_hours, 1)} ч</div>
-        <div class="sub">не выдано ≈ ${fmtM(p.lost_withdrawals)}${p.lost_income != null ? ` · потерянный доход ${fmtM(p.lost_income)} сум` : ' · задайте доход со снятия, чтобы оценить потери'}</div></div>
-      <div class="kpi"><div class="label">Реализовано по принятым планам</div>
-        ${d.realized.cycles ? `<div class="value">${d.realized.saving != null ? fmtM(d.realized.saving) + ' сум' : fmtM(d.realized.freed_cash)}</div>
-          <div class="sub">${d.realized.compared} из ${d.realized.cycles} циклов сравнено · ${escapeHtml(d.realized.note)}</div>`
-          : na('пока нет') + `<div class="sub">${escapeHtml(d.realized.note)}</div>`}</div>`;
+      <div class="kpi good"><div class="label">Экономия за ${fmtN(p.period_days)} дн.</div>
+        <div class="value">${fmtM(p.saving)} сум</div>
+        <div class="sub">≈ ${fmtM(p.saving_per_month)} в месяц · ${fmtM(p.saving_per_year)} в год · затраты −${pctOf(p.saving, p.bank_cost)}%</div></div>
+      <div class="kpi good"><div class="label">Высвобождается наличных</div><div class="value">${fmtM(p.freed_cash)}</div>
+        <div class="sub">в банкоматах в среднем лежало ${fmtM(p.bank_avg_cash)}, по нашей логике — ${fmtM(p.system_avg_cash)}</div></div>
+      <div class="kpi"><div class="label">Выезды инкассации</div><div class="value">${fmtN(p.bank_trips)} → ${fmtN(p.system_trips)}</div>
+        <div class="sub">стоимость выездов ${fmtM(p.bank_trip_cost)} → ${fmtM(p.system_trip_cost)} сум</div></div>
+      <div class="kpi ${p.system_empty_days < p.bank_empty_days ? 'good' : 'bad'}"><div class="label">Дней без денег</div><div class="value">${fmtN(p.bank_empty_days)} → ${fmtN(p.system_empty_days)}</div>
+        <div class="sub">не выдано клиентам ${fmtM(p.bank_unmet)} → ${fmtM(p.system_unmet)}${p.lost_income_saving != null ? ` · доход банка +${fmtM(p.lost_income_saving)} сум` : ''}</div></div>
+      ${alt ? `<div class="kpi"><div class="label">Если снять правило «не чаще раза в ${fmtN(pr.min_cycle_days)} дн.»</div>
+        <div class="value" style="color:var(--primary)">${fmtM(alt.saving)} сум</div>
+        <div class="sub">цикл по формуле ${fmtN(alt.min_cycle_days)}–${fmtN(alt.max_cycle_days)} дн.: выездов ${fmtN(alt.system_trips)}, в банкоматах ${fmtM(alt.system_avg_cash)},
+          дней без денег ${fmtN(alt.system_empty_days)} · ≈ ${fmtM(alt.saving_per_year)} в год</div></div>` : ''}`;
 
-    const row = (label, a, b, fmt = fmtM, better = 'lower') => {
+    const row = (label, a, b, fmt = fmtM) => {
       const diff = a != null && b != null ? a - b : null;
-      return `<tr><td>${label}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td class="diff">${diff == null ? '—' : (better === 'lower' ? fmt(diff) : fmt(-diff))}</td></tr>`;
+      return `<tr><td>${label}</td><td>${fmt(a)}</td><td>${fmt(b)}</td><td class="diff" style="color:${diff < 0 ? 'var(--danger)' : 'var(--success)'}">${diff == null ? '—' : fmt(diff)}</td></tr>`;
     };
-    document.getElementById('compare').innerHTML = `<table class="compare"><thead><tr><th></th><th>Банк</th><th>Система</th><th>Разница</th></tr></thead><tbody>
+    const lost = (u) => pr.withdrawal_income_pct ? u * pr.withdrawal_income_pct / 100 : null;
+    document.getElementById('compare').innerHTML = `<table class="compare"><thead><tr><th></th><th>Банк (факт)</th><th>Наша логика</th><th>Экономия</th></tr></thead><tbody>
       ${row('Средний остаток в банкоматах', p.bank_avg_cash, p.system_avg_cash)}
-      ${row('Выездов', p.bank_trips, p.system_trips, (v) => fmtN(v, 1))}
-      ${row('Затраты, сум', p.bank_cost, p.system_cost)}
+      ${row('Выездов', p.bank_trips, p.system_trips, (v) => fmtN(v))}
+      ${row('Выезды, сум', p.bank_trip_cost, p.system_trip_cost)}
+      ${row(`Стоимость денег (${fmtN(pr.cost_of_funds_pct, 1)}%), сум`, p.bank_carry, p.system_carry)}
+      ${pr.withdrawal_income_pct ? row(`Упущенный доход (${fmtN(pr.withdrawal_income_pct, 1)}% со снятия), сум`, lost(p.bank_unmet), lost(p.system_unmet)) : ''}
+      ${row('<b>Итого затраты, сум</b>', p.bank_cost, p.system_cost)}
       </tbody></table>
-      <div class="note">Стоимость хранения лишних денег: ${p.carrying_saving != null ? fmtM(p.carrying_saving) + ' сум' : 'нужна стоимость денег'} ·
-      циклы: ${p.by_method.recorded} по записанным рекомендациям, ${p.by_method.backtest} — бэктест по прошлому спросу.
-      ${d.now && d.now.cash_now != null ? `<br>Сейчас в ${d.now.atms} банкоматах ${fmtM(d.now.cash_now)}; по текущему плану в среднем держалось бы ${fmtM(d.now.plan_avg_cash)} (${d.now.with_plan} банкоматов с планом).` : ''}</div>`;
+      <div class="note">Один и тот же спрос по дням из BTech. Выезд к каждому банкомату оценён по времени в пути от ближайшего филиала
+        туда и обратно + ${fmtN(pr.stop_service_min)} мин на точке (${fmtN(p.road_atms)} из ${fmtN(p.atms)} по дорогам, остальные — медиана).
+        Рейсы на несколько банкоматов сразу сделают выезды ещё дешевле — здесь это не учтено.
+        ${skipped ? `<br>Не сравнивались: ${escapeHtml(skipped)}.` : ''}</div>`;
 
-    const atms = d.atms.slice(0, 50);
-    document.getElementById('atms').innerHTML = atms.length ? `<table class="list"><thead><tr><th>TID</th><th>Адрес</th><th class="r">Циклов</th>
-      <th class="r">Банк держит</th><th class="r">Системе хватило бы</th><th class="r">Освободить</th><th class="r">Выезды банк → система</th><th class="r">Без денег, ч</th><th class="r">Экономия, сум</th></tr></thead><tbody>
-      ${atms.map((a) => `<tr><td><b>${atmLink(a.tid, {id: a.atm_id, tid: a.tid})}</b></td><td class="muted">${escapeHtml(a.address || '')}</td><td class="r">${a.cycles}</td>
-        <td class="r">${fmtM(a.bank_avg_cash)}</td><td class="r">${fmtM(a.system_avg_cash)}</td><td class="r"><b>${fmtM(a.freed_cash)}</b></td>
-        <td class="r">${a.bank_trips} → ${fmtN(a.sys_trips, 1)}</td><td class="r">${fmtN(a.cashout_hours, 1)}</td><td class="r">${money ? fmtM(a.saving) : '—'}</td></tr>`).join('')}
-      </tbody></table>` : '<div class="muted" style="padding:20px;text-align:center">Нет завершённых циклов инкассации за период. Нужны минимум две загрузки банкомата в истории BTech.</div>';
+    const atms = d.atms.slice(0, 60);
+    document.getElementById('atms').innerHTML = atms.length ? `<table class="list"><thead><tr><th>TID</th><th>Адрес</th><th class="r">Спрос в день</th>
+      <th class="r">Банк держал</th><th class="r">Наша логика</th><th class="r">Высвободить</th><th class="r">Выезды</th><th class="r">Дней без денег</th><th class="r">Выезд</th><th class="r">Экономия, сум</th></tr></thead><tbody>
+      ${atms.map((a) => `<tr><td><b>${atmLink(a.tid, {id: a.atm_id, tid: a.tid})}</b></td><td class="muted">${escapeHtml(a.address || '')}</td>
+        <td class="r">${fmtM(a.demand_per_day)}</td><td class="r">${fmtM(a.bank_avg_cash)}</td><td class="r">${fmtM(a.system_avg_cash)}</td>
+        <td class="r"><b style="color:${a.freed_cash < 0 ? 'var(--warning)' : 'inherit'}">${fmtM(a.freed_cash)}</b></td>
+        <td class="r">${a.bank_trips} → ${a.sys_trips}</td><td class="r">${a.bank_empty_days} → ${a.system_empty_days}</td>
+        <td class="r">${fmtM(a.trip_cost)}</td><td class="r" style="color:${a.saving < 0 ? 'var(--danger)' : 'var(--success)'};font-weight:800">${fmtM(a.saving)}</td></tr>`).join('')}
+      </tbody></table>
+      <div class="note">Отрицательное «Высвободить» — банкомат часто стоял пустым: наша логика держит в нём больше денег, зато он не простаивает.</div>`
+      : '<div class="muted" style="padding:20px;text-align:center">Нет данных BTech по остаткам и выдачам за период.</div>';
 
     const ctx = document.getElementById('chart');
     if (chart) chart.destroy();
     const m = d.by_month;
     chart = new Chart(ctx, {
       type: 'bar',
-      data: { labels: m.map((x) => x.month), datasets: money
-        ? [{ label: 'Экономия, млн сум', data: m.map((x) => x.saving / 1e6), backgroundColor: '#16a34a', borderRadius: 6 }]
-        : [{ label: 'Освободить наличных на банкомат, млн', data: m.map((x) => x.avg_freed_cash_per_atm / 1e6), backgroundColor: '#2563eb', borderRadius: 6 }] },
+      data: { labels: m.map((x) => x.month), datasets: [
+        { label: 'Затраты банка, млн сум', data: m.map((x) => x.bank_cost / 1e6), backgroundColor: '#94a3b8', borderRadius: 6 },
+        { label: 'Наша логика, млн сум', data: m.map((x) => x.system_cost / 1e6), backgroundColor: '#16a34a', borderRadius: 6 },
+      ] },
       options: { plugins: { legend: { labels: { font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } },
     });
 
