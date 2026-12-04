@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 from atm_monitor.config import settings
 from atm_monitor.db import connect
 
-from .atm_analytics import _iso, _registry_by_tid, _ts
+from .atm_analytics import _iso, _registry_by_tid, _ts, online_atm_ids
 
 SHORT_CYCLE = timedelta(minutes=30)
 POLL_LOOKBACK = timedelta(hours=24)  # «было» по опросу — не старше этого до инкассации (время опроса показываем)
@@ -123,6 +123,8 @@ def _report(day: date) -> Dict[str, Any]:
             {"short": SHORT_CYCLE, "lookback": POLL_LOOKBACK, "since": since, "until": until},
         ).fetchall()
         last_sync = conn.execute("SELECT MAX(synced_at) AS t FROM btech_encashments").fetchone()["t"]
+        online = online_atm_ids(conn)
+    rows = [r for r in rows if int(r["atm_id"]) in online]
 
     registry = _registry_by_tid()
     items = []

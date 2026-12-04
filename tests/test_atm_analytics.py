@@ -126,10 +126,12 @@ def test_forecast_and_withdrawals_endpoints(pg_db):
     assert forecast.run_forecast() == 4
     atm_analytics.invalidate_cache()
     fc = atm_analytics.forecast_overview()
-    assert fc["run"]["status"] == "success" and fc["summary"]["atms"] == 4
+    # T4 с агентом disconnected в аналитику не попадает — только агенты online.
+    assert fc["run"]["status"] == "success" and fc["summary"]["atms"] == 3
+    assert 4 not in {a["atm_id"] for a in fc["atms"]}
     assert len(fc["daily"]) == forecast.settings.FORECAST_DAYS
     # Остаток падает на 1 млн в час — 24 млн в сутки.
-    assert round(fc["summary"]["withdrawal_24h"] / 4 / 1e6) == 24
+    assert round(fc["summary"]["withdrawal_24h"] / 3 / 1e6) == 24
 
     hist = atm_analytics.withdrawals_history(7)
     assert hist["total"] > 0 and hist["top_atms"]
@@ -150,7 +152,7 @@ def test_efficiency_and_balance_history(pg_db):
     _seed()
     atm_analytics.invalidate_cache()
     eff = atm_analytics.atm_efficiency(7, 30)
-    assert eff["summary"]["atms"] == 4
+    assert eff["summary"]["atms"] == 3 and 4 not in {a["atm_id"] for a in eff["atms"]}   # T4 — агент offline
     a = eff["atms"][0]
     # Остаток падает на 1 млн в час.
     assert round(a["avg_per_hour"] / 1e6) == 1 and a["status"] in {"low", "ok"}

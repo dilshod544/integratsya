@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional
 
 from atm_monitor.db import connect
 
-from .atm_analytics import _cached, _registry_by_tid
+from .atm_analytics import _cached, _registry_by_tid, online_atm_ids
 
 MONTH_DAYS = 30
 A_MIN = 900_000_000
@@ -78,6 +78,8 @@ def _report(days: int) -> Dict[str, Any]:
                     "days": days, "categories": CATEGORIES, "atms": [], "summary": {}}
         since = until - timedelta(days=days - 1)
         daily = _daily(conn, since, until)
+        online = online_atm_ids(conn)
+        daily = {k: v for k, v in daily.items() if int(k) in online}
         meta = {int(r["id"]): r for r in conn.execute(
             "SELECT id, tid, serial, address, place, vendor_name, model_name FROM atms"
         ).fetchall()}

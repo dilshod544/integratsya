@@ -223,8 +223,12 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
     fallback_trip = float(econ.get("trip_cost_uzs") or 0)
 
     queue = incassation_plan.queue()["items"]
+    from .atm_analytics import online_atm_ids
+
     with atm_connect() as conn:
         serials = {int(r["id"]): r["serial"] for r in conn.execute("SELECT id, serial FROM atms").fetchall()}
+        online = online_atm_ids(conn)
+    queue = [it for it in queue if int(it["atm_id"]) in online]   # агент offline — не в плане
     registry = {str(r["live_tid"]): r for r in list_atms(limit=5000) if r.get("live_tid")}
     branches = [b for b in list_branches_full(incassation=1, limit=5000) if _has_coords(b)]
 

@@ -31,6 +31,20 @@ from .incassation_router import canonical_region
 
 log = logging.getLogger(__name__)
 
+
+def online_atm_ids(conn) -> set:
+    """Банкоматы, у которых в последнем опросе агент BTech online.
+
+    Во всех вкладках аналитики, кроме «Состояния сети» (и касс/ВАШ), показываем только их:
+    у банкомата с отключённым агентом (disconnected/offline) остаток и спрос не обновляются."""
+    rows = conn.execute(
+        """SELECT atm_id FROM (
+               SELECT DISTINCT ON (atm_id) atm_id, agent_status FROM atm_snapshots
+               ORDER BY atm_id, polled_at DESC, id DESC
+           ) last WHERE lower(agent_status) = 'online'"""
+    ).fetchall()
+    return {int(r["atm_id"]) for r in rows}
+
 MAX_REAL_NOMINAL = 200_000        # крупнейшая купюра UZS
 STALE_AFTER = timedelta(hours=3)   # снимок старше последнего опроса на столько — «нет данных»
 IDLE_AFTER = timedelta(days=30)  # «Без снятий» — больше месяца
@@ -394,12 +408,14 @@ def _forecast_overview() -> Dict[str, Any]:
             """,
             (run["id"],),
         ).fetchall()
+        online = online_atm_ids(conn)
+        rows = [r for r in rows if int(r["atm_id"]) in online]
         daily = conn.execute(
             """
             SELECT forecast_date, SUM(withdrawal_uzs) AS withdrawal, COUNT(*) AS atms
-            FROM atm_forecasts WHERE run_id = %s GROUP BY 1 ORDER BY 1
+            FROM atm_forecasts WHERE run_id = %s AND atm_id = ANY(%s) GROUP BY 1 ORDER BY 1
             """,
-            (run["id"],),
+            (run["id"], list(online)),
         ).fetchall()
 
     registry = _registry_by_tid()
@@ -626,6 +642,10 @@ def _atm_efficiency(days: int, norm_days: int) -> Dict[str, Any]:
             )
             """
         ).fetchall()
+        online = online_atm_ids(conn)
+    latest = [r for r in latest if int(r["id"]) in online]
+    if not hourly.empty:
+        hourly = hourly[hourly["atm_id"].astype(int).isin(online)]
 
     per_atm = (
         hourly.groupby("atm_id").agg(withdrawn=("withdrawn", "sum"), covered=("covered_hours", "sum"),
@@ -1498,6 +1518,8 @@ def efficiency_result_history(days: int = 30, norm_days: int = NORM_DAYS, sync: 
     out = []
     for r in rows:
         aid = int(r["atm_id"])
+        if aid not in by_id:   # агент offline — банкомат скрыт из аналитики, база «было» сохраняется
+            continue
         live = by_id.get(aid) or {}
         baseline = float(r["baseline_balance"])
         current = float(live["balance"]) if live.get("balance") is not None else float(r["last_balance"] or baseline)
