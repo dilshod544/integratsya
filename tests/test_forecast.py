@@ -93,6 +93,7 @@ def test_run_forecast_trains_xgboost_and_saves(pg_db):
         assert run[1] == "xgboost"
         assert run[2] == 10 and run[3] >= forecast.MIN_TRAIN_ROWS
         assert "wape" in run[4]
+        assert run[4]["source"] == "snapshots"   # отчётов BTech нет — учимся на снимках
         methods = {m for (m,) in conn.execute("SELECT method FROM atm_monitor.atm_forecast_summary")}
         assert methods == {"xgboost"}
         days = conn.execute("SELECT COUNT(*) FROM atm_monitor.atm_forecasts").fetchone()[0]
@@ -100,6 +101,68 @@ def test_run_forecast_trains_xgboost_and_saves(pg_db):
         # Модель восстанавливает порядок величины спроса (~24–40 млн/сутки).
         w = conn.execute("SELECT AVG(withdrawal_24h) FROM atm_monitor.atm_forecast_summary").fetchone()[0]
         assert 15e6 < w < 60e6
+
+
+def _seed_turnover(days=45, atms=10, synced_at=None):
+    """Суточные выдачи BTech (купюры по 100 000) и один свежий снимок остатка на каждый ATM."""
+    now = datetime.now(timezone.utc)
+    synced_at = synced_at or now
+    today = now.astimezone(TZ).date()
+    with connect() as conn:
+        for a in range(1, atms + 1):
+            conn.execute("INSERT INTO atms (id, tid) VALUES (%s, %s)", (a, f"T{a}"))
+            conn.execute(
+                "INSERT INTO atm_snapshots (atm_id, polled_at, cdm_total_uzs) VALUES (%s, %s, 300000000)",
+                (a, now - timedelta(hours=1)),
+            )
+            conn.execute(
+                "INSERT INTO btech_encashment_sync (atm_id, last_success_at) VALUES (%s, %s)", (a, synced_at)
+            )
+            rows = []
+            for k in range(days + 1):   # k=0 — сегодняшний, ещё не закрытый день
+                d = today - timedelta(days=k)
+                notes = (200 + a * 20) * (14 if d.weekday() < 5 else 8) // 10
+                rows.append((a, d, "UZS", 100_000, notes, notes, 0))
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """INSERT INTO btech_turnover_daily
+                       (atm_id, day, currency, nominal, dispensed_count, presented_count, cash_in_count)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                    rows,
+                )
+    return today
+
+
+def test_turnover_history_keeps_only_closed_days(pg_db):
+    # Отчёты загружены вчера в 10:00 — вчерашний и сегодняшний дни ещё не закрыты.
+    synced = (datetime.now(TZ) - timedelta(days=1)).replace(hour=10, minute=0)
+    today = _seed_turnover(days=5, atms=1, synced_at=synced)
+    with connect() as conn:
+        conn.execute(
+            """INSERT INTO btech_turnover_daily (atm_id, day, currency, nominal, dispensed_count, presented_count, cash_in_count)
+               VALUES (1, %s, 'USD', 100, 5, 5, 0)""",
+            (today - timedelta(days=3),),
+        )
+        df = forecast.turnover_history(conn, 30, forecast.pd.Timestamp(today))
+    assert [d.date() for d in df["day"]] == [today - timedelta(days=k) for k in (5, 4, 3, 2)]
+    # Только UZS: долларовая строка не добавилась к сумме.
+    expected = (220 * (14 if (today - timedelta(days=3)).weekday() < 5 else 8) // 10) * 100_000
+    assert df.loc[df["day"].dt.date == today - timedelta(days=3), "withdrawal"].item() == expected
+
+
+def test_run_forecast_trains_on_btech_turnover(pg_db):
+    _seed_turnover(days=45)
+    assert forecast.run_forecast() == 10
+    with connect() as conn:
+        run = conn.execute("SELECT model, train_rows, metrics FROM forecast_runs").fetchone()
+        methods = {r["method"] for r in conn.execute("SELECT method FROM atm_forecast_summary").fetchall()}
+        w = conn.execute("SELECT AVG(withdrawal_24h) AS w FROM atm_forecast_summary").fetchone()["w"]
+    assert run["model"] == "xgboost"
+    assert run["metrics"]["source"] == "btech_turnover"
+    assert run["train_rows"] >= forecast.MIN_TRAIN_ROWS
+    assert methods == {"xgboost"}
+    # Выдачи 16–42 млн/сутки — модель восстанавливает порядок величины.
+    assert 10e6 < w < 60e6
 
 
 def test_run_forecast_falls_back_with_short_history(pg_db):

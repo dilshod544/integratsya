@@ -220,6 +220,7 @@ def init_db() -> None:
     from .branch_balance import create_branch_balance_tables
     from .cash_equipment import create_cash_equipment_tables
     from .economics import create_settings_tables
+    from .refill_plan import create_route_tables
     from .cashier.repository import create_cashier_tables
     from .sqb_rates import create_sqb_rate_tables
     from .ledger_vash import create_ledger_vash_tables
@@ -237,6 +238,7 @@ def init_db() -> None:
             create_vash_tables(conn)
             create_ledger_vash_tables(conn)
             create_settings_tables(conn)
+            create_route_tables(conn)
             seeded_password = create_auth_tables(conn)
             create_atm_monitor_schema(conn)
         # Файл с паролем пишется только после commit — иначе при откате он не совпал бы с базой.

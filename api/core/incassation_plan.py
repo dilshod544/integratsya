@@ -348,6 +348,30 @@ def _link_incassations(conn) -> int:
     return len(incs)
 
 
+def _trip_costs(econ: Dict[str, Optional[float]]) -> Dict[int, float]:
+    """Стоимость отдельного выезда к каждому банкомату по времени машины от ближайшего филиала.
+
+    Пусто, если цена часа машины не задана или дорогу посчитать не удалось: тогда в
+    формуле цикла остаётся фиксированная trip_cost_uzs."""
+    hour_cost = econ.get("vehicle_hour_cost_uzs")
+    if not hour_cost:
+        return {}
+    from .db import list_branches_full
+    from .refill_plan import branch_legs, visit_cost
+
+    try:
+        with atm_connect() as conn:
+            atms = conn.execute(
+                "SELECT id, latitude AS lat, longitude AS lon FROM atms WHERE latitude IS NOT NULL"
+            ).fetchall()
+        legs = branch_legs(atms, list_branches_full(incassation=1, limit=5000))
+    except Exception:  # noqa: BLE001 — план нужен и без дорог
+        log.exception("Не удалось посчитать стоимость выездов по дорогам")
+        return {}
+    service = float(econ.get("stop_service_min") or 0)
+    return {int(a): visit_cost(leg["minutes"], service, float(hour_cost)) for a, leg in legs.items()}
+
+
 def refresh_plan(now: Optional[datetime] = None) -> Dict[str, int]:
     """Пересчитывает рекомендации по свежим снимкам и пишет изменившиеся в журнал."""
     if not _lock.acquire(blocking=False):
@@ -355,6 +379,7 @@ def refresh_plan(now: Optional[datetime] = None) -> Dict[str, int]:
     try:
         now = now or datetime.now(timezone.utc)
         econ = get_settings()["values"]
+        trip_costs = _trip_costs(econ)
         written = 0
         with atm_connect() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(7340102)")
@@ -399,7 +424,8 @@ def refresh_plan(now: Optional[datetime] = None) -> Dict[str, int]:
                 rec = build_recommendation(
                     available=float(available), total=total, capacity=capacity,
                     demand_per_day=d, demand_rank=ranks.get(a),
-                    shares=_shares_for(shares_hist.get(a, {}), cs), econ=econ, now=now,
+                    shares=_shares_for(shares_hist.get(a, {}), cs),
+                    econ=dict(econ, trip_cost_uzs=trip_costs[a]) if a in trip_costs else econ, now=now,
                 )
                 issues = _tech_issues(s, cs)
                 if not caps.get(a):
@@ -409,7 +435,7 @@ def refresh_plan(now: Optional[datetime] = None) -> Dict[str, int]:
                 rec["reasons"] = [r for r in rec["reasons"] if r]
 
                 prev = last.get(a)
-                if prev is not None and not _changed(prev, rec, now):
+                if prev is not None and not _changed(prev, rec, now, d):
                     continue
                 if prev is not None and prev["status"] == "accepted" and now - _as_dt(prev["accepted_at"]) < ACCEPTED_TTL:
                     continue   # принятый план не перебиваем, пока его не выполнили
@@ -429,6 +455,9 @@ def refresh_plan(now: Optional[datetime] = None) -> Dict[str, int]:
                         (now, prev["id"]),
                     )
                 written += 1
+        from .refill_plan import invalidate_cache
+
+        invalidate_cache()
         return {"written": written, "linked": linked}
     finally:
         _lock.release()
@@ -447,8 +476,12 @@ def _as_dt(v) -> datetime:
     return datetime.fromisoformat(str(v))
 
 
-def _changed(prev: Dict[str, Any], rec: Dict[str, Any], now: datetime) -> bool:
+def _changed(prev: Dict[str, Any], rec: Dict[str, Any], now: datetime, demand: Optional[float] = None) -> bool:
     if now - _as_dt(prev["created_at"]) >= REPEAT_AFTER:
+        return True
+    # Новый прогноз спроса (переобучение XGBoost) меняет срок, даже если загрузка упёрлась в ёмкость.
+    pd_, nd = prev.get("demand_per_day"), demand
+    if (pd_ is None) != (nd is None) or (pd_ and nd and abs(pd_ - nd) / max(pd_, nd) > CHANGE_SHARE):
         return True
     if int(prev["score"]) != int(rec["score"]):
         return True

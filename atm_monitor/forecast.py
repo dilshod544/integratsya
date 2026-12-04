@@ -1,10 +1,16 @@
 """Прогноз снятий наличных по банкоматам (XGBoost) на данных сборщика BTech.
 
-Источник — почасовые снимки остатка (atm_snapshots.cdm_total_uzs). Из них
-получаются суточные снятия по каждому ATM: сумма падений остатка между
+Источник — суточные выдачи из отчётов BTech (btech_turnover_daily: купюры
+× номинал, UZS). Берутся только дни, закрытые к моменту последней успешной
+загрузки отчётов банкомата: незавершённый день занизил бы лаги. Дня без строки
+в отчёте для модели нет (NaN), а не «ноль снятий». Проверка на истории
+(сентябрь–ноябрь 2026) дала ошибку 48% на завтра против 69% у прогноза BTech.
+
+Запасной источник — почасовые снимки остатка (atm_snapshots.cdm_total_uzs),
+если отчётов ещё нет. Из них суточные снятия — сумма падений остатка между
 соседними опросами. Рост остатка — инкассация или депозиты, а не снятие;
 падение почти в ноль с возвратом остатка на следующем опросе — замена кассет,
-тоже не снятие.
+тоже не снятие. Дни с покрытием опросами меньше MIN_DAY_COVERAGE_H не берутся.
 
 Модель — XGBRegressor (objective tweedie: неотрицательные суммы, бывают нули)
 на лагах, скользящих средних и календаре (день недели, дни зарплаты,
@@ -108,6 +114,20 @@ ORDER BY 1, 2
 _DAILY_SQL = _WITHDRAWALS_SQL.replace("{bucket}", "(polled_at AT TIME ZONE %(tz)s)::date")
 _HOURLY_SQL = _WITHDRAWALS_SQL.replace("{bucket}", "date_trunc('hour', polled_at AT TIME ZONE %(tz)s)")
 
+# Выдано за день по отчёту BTech. День закрыт, если отчёты банкомата загружены
+# после его окончания (по местной дате последней успешной загрузки).
+_TURNOVER_SQL = """
+SELECT t.atm_id, t.day, SUM(t.dispensed_count::float8 * t.nominal) AS withdrawal
+FROM btech_turnover_daily t
+JOIN btech_encashment_sync s ON s.atm_id = t.atm_id
+WHERE t.currency = 'UZS'
+  AND t.day >= %(since)s
+  AND t.day < %(today)s
+  AND t.day < (s.last_success_at AT TIME ZONE %(tz)s)::date
+GROUP BY 1, 2
+ORDER BY 1, 2
+"""
+
 _CURRENT_SQL = """
 SELECT a.id AS atm_id, COALESCE(s.cdm_available_uzs, s.cdm_total_uzs) AS balance, s.polled_at,
        (SELECT t.forecast_hours FROM turnover_snapshots t
@@ -144,6 +164,22 @@ def daily_withdrawals(conn, days: int) -> pd.DataFrame:
     df["withdrawn"] = df["withdrawn"].astype(float)
     df["covered_hours"] = df["covered_hours"].astype(float)
     df["refills"] = df["refills"].astype(int)
+    return df
+
+
+def turnover_history(conn, days: int, today: pd.Timestamp) -> pd.DataFrame:
+    """Суточные выдачи по отчётам BTech за последние `days` дней до `today` (не включая).
+
+    Колонки: atm_id, day (Timestamp), withdrawal (UZS). Только закрытые дни."""
+    rows = conn.execute(
+        _TURNOVER_SQL,
+        {"since": (today - pd.Timedelta(days=days)).date(), "today": today.date(), "tz": settings.TIMEZONE},
+    ).fetchall()
+    df = pd.DataFrame(rows, columns=["atm_id", "day", "withdrawal"])
+    if df.empty:
+        return df
+    df["day"] = pd.to_datetime(df["day"])
+    df["withdrawal"] = df["withdrawal"].astype(float)
     return df
 
 
@@ -350,12 +386,16 @@ def build_forecast(conn, now: Optional[datetime] = None) -> Dict[str, Any]:
     today = pd.Timestamp(now.date())
     horizon = settings.FORECAST_DAYS
 
-    daily = daily_withdrawals(conn, settings.FORECAST_HISTORY_DAYS)
-    hist = _complete_days(daily, today) if not daily.empty else pd.DataFrame(columns=["atm_id", "day", "withdrawal"])
+    source = "btech_turnover"
+    hist = turnover_history(conn, settings.FORECAST_HISTORY_DAYS, today)
+    if hist.empty:
+        source = "snapshots"
+        daily = daily_withdrawals(conn, settings.FORECAST_HISTORY_DAYS)
+        hist = _complete_days(daily, today) if not daily.empty else pd.DataFrame(columns=["atm_id", "day", "withdrawal"])
     days_by_atm = hist.groupby("atm_id")["day"].nunique().to_dict() if not hist.empty else {}
 
-    if daily.empty:
-        reason = "нет истории снимков"
+    if source == "snapshots" and daily.empty:
+        reason = "нет ни отчётов BTech по дням, ни истории снимков"
     else:
         reason = f"нет ни одного полного дня (нужно ≥{MIN_DAY_COVERAGE_H} ч опросов в сутки)"
     model, metrics, train_rows = (None, {"reason": reason}, 0)
@@ -411,6 +451,7 @@ def build_forecast(conn, now: Optional[datetime] = None) -> Dict[str, Any]:
         })
 
     model_name = "xgboost" if model is not None else ("fallback" if results else "none")
+    metrics["source"] = source
     return {
         "now": now,
         "first_day": now.date(),

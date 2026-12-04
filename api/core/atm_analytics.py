@@ -27,6 +27,7 @@ from atm_monitor.db import connect
 
 from .config import DEFAULT_CAPACITY
 from .db import _compute_status, list_atms
+from .incassation_router import canonical_region
 
 log = logging.getLogger(__name__)
 
@@ -388,7 +389,7 @@ def _forecast_overview() -> Dict[str, Any]:
             return {"run": None, "last_attempt": _run_payload(last), "atms": [], "daily": [], "summary": None}
         rows = conn.execute(
             """
-            SELECT f.*, a.tid, a.address FROM atm_forecast_summary f JOIN atms a ON a.id = f.atm_id
+            SELECT f.*, a.tid, a.serial, a.address, a.place FROM atm_forecast_summary f JOIN atms a ON a.id = f.atm_id
             WHERE f.run_id = %s
             """,
             (run["id"],),
@@ -410,8 +411,11 @@ def _forecast_overview() -> Dict[str, Any]:
         atms.append({
             "atm_id": r["atm_id"],
             "tid": r["tid"],
+            "serial": r.get("serial"),
+            "place": r.get("place"),
+            "registry_terminal_id": reg.get("registry_terminal_id"),
             "address": r.get("address") or reg.get("registry_address"),
-            "region": reg.get("region"),
+            "region": reg.get("region") or canonical_region(r.get("address")),
             "branch": reg.get("branch"),
             "method": r["method"],
             "history_days": r["history_days"],
@@ -425,7 +429,7 @@ def _forecast_overview() -> Dict[str, Any]:
             "refill_uzs": r["refill_uzs"],
         })
     far = float("inf")
-    atms.sort(key=lambda a: (a["low_cash_at"] is None, a["hours_to_low_cash"] if a["hours_to_low_cash"] is not None else far))
+    atms.sort(key=lambda a: (a["cashout_at"] is None, a["hours_to_cashout"] if a["hours_to_cashout"] is not None else far))
 
     def within(field: str, hours: float) -> int:
         return sum(1 for a in atms if a[field] is not None and a[field] <= hours)

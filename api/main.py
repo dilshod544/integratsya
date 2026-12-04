@@ -1860,6 +1860,13 @@ def analytics_forecast():
     return atm_analytics.forecast_overview()
 
 
+@app.get("/api/analytics/refill-plan", summary="Какие работающие банкоматы загрузить, на сколько, и рейсы по дорогам")
+def analytics_refill_plan(days: int = Query(7, ge=1, le=14), refresh: bool = False):
+    from core import refill_plan
+
+    return refill_plan.plan(horizon_days=days, refresh=refresh)
+
+
 @app.get("/api/analytics/withdrawals", summary="Фактические снятия по дням (по истории остатков BTech)")
 def analytics_withdrawals(days: int = Query(30, ge=1, le=180)):
     return atm_analytics.withdrawals_history(days)

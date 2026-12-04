@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ATM Intelligence — Аналитика</title>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
@@ -352,6 +354,19 @@
     .cover .track { height: 6px; background: #f1f5f9; border-radius: 3px; overflow: hidden; }
     .cover .fill { height: 100%; border-radius: 3px; }
 
+    .trips-layout { display: grid; grid-template-columns: 1.3fr 1fr; min-height: 460px; }
+    .trips-map { min-height: 460px; border-right: 1px solid var(--border); z-index: 0; }
+    .trips-list { max-height: 460px; overflow: auto; }
+    .trip { padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .trip:hover, .trip.on { background: var(--surface-3); }
+    .trip-head { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+    .trip-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .trip-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .trip-stops { display: none; margin: 8px 0 0 18px; font-size: 12px; }
+    .trip.on .trip-stops { display: block; }
+    .trip-stops li { margin: 3px 0; }
+    .stat-box.clickable-hint .stat-hint::after { content: ' · нажмите'; }
+    @media (max-width: 1080px) { .trips-layout { grid-template-columns: 1fr; } .trips-map { border-right: 0; border-bottom: 1px solid var(--border); } }
     @media (max-width: 1240px) {
       .kpi-group { grid-template-columns: 1fr; }
       .kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -485,38 +500,40 @@
     <!-- ── Прогноз ── -->
     <section id="tab-forecast" class="tab-panel">
       <div class="stats-bar" id="fc-kpis"></div>
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head"><i data-lucide="chart-column" class="icon-inline"></i><h2>Прогноз снятий по сети, по дням</h2></div>
-          <div class="chart" id="fc-chart"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><i data-lucide="brain-circuit" class="icon-inline"></i><h2>Модель</h2><div class="spacer"></div>
-            <button class="btn" id="retrain-btn" onclick="retrain()"><i data-lucide="rotate-cw" class="icon-inline"></i> Переобучить</button>
-          </div>
-          <div class="panel-body" id="fc-model"></div>
+      <div class="panel" style="margin-top:16px">
+        <div class="panel-head"><i data-lucide="route" class="icon-inline"></i><h2>Рейсы инкассации на сегодня</h2><div class="spacer"></div><span class="pager-info" id="fc-trips-sum"></span></div>
+        <div class="trips-layout">
+          <div id="fc-map" class="trips-map"></div>
+          <div id="fc-trips" class="trips-list"><div class="empty">Считаю маршруты по дорогам...</div></div>
         </div>
       </div>
       <div class="panel" style="margin-top:16px">
         <div class="panel-head"><i data-lucide="alarm-clock" class="icon-inline"></i><h2>Когда банкоматы опустеют</h2><div class="spacer"></div><span class="pager-info" id="fc-count"></span></div>
         <div class="toolbar">
-          <input id="fc-search" type="search" placeholder="Поиск: TID, адрес, регион..." oninput="fcPage = 1; renderForecastTable()" />
+          <input id="fc-search" type="search" style="min-width:320px" placeholder="Поиск: TID, серийный номер, адрес, регион, филиал..." oninput="fcPage = 1; renderForecastTable()" />
           <select id="fc-window" onchange="fcPage = 1; renderForecastTable()">
-            <option value="24">Low-cash в ближайшие 24 ч</option>
-            <option value="72" selected>Low-cash в ближайшие 72 ч</option>
+            <option value="24">Опустеют в ближайшие 24 ч</option>
+            <option value="72" selected>Опустеют в ближайшие 72 ч</option>
+            <option value="168">Опустеют за 7 дней</option>
             <option value="all">Все банкоматы</option>
           </select>
         </div>
         <div class="table-wrap">
           <table class="data">
             <thead><tr>
-              <th>Банкомат</th><th class="num">Остаток</th><th class="num">Снятия 24 ч</th><th>Low-cash</th>
+              <th>Банкомат</th><th class="num">Остаток</th><th class="num">Снятия 24 ч</th>
               <th>Опустеет</th><th class="num">Загрузить</th><th>Метод</th>
             </tr></thead>
-            <tbody id="fc-body"><tr><td colspan="7" class="empty">Загрузка...</td></tr></tbody>
+            <tbody id="fc-body"><tr><td colspan="6" class="empty">Загрузка...</td></tr></tbody>
           </table>
         </div>
         <div class="pagination" id="fc-pager"></div>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <div class="panel-head"><i data-lucide="brain-circuit" class="icon-inline"></i><h2>Модель</h2><div class="spacer"></div>
+          <button class="btn" id="retrain-btn" onclick="retrain()"><i data-lucide="rotate-cw" class="icon-inline"></i> Переобучить</button>
+        </div>
+        <div class="panel-body" id="fc-model"></div>
       </div>
     </section>
 
@@ -890,6 +907,41 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="refill-modal" onclick="if (event.target === this) closeRefill()">
+    <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="refill-title">
+      <div class="modal-head">
+        <div style="flex:1;min-width:0">
+          <div class="eyebrow">Прогноз XGBoost · работающие банкоматы</div>
+          <h3 id="refill-title">Рекомендуемая загрузка</h3>
+          <div class="sub" id="refill-sub"></div>
+        </div>
+        <button class="btn" onclick="closeRefill()" aria-label="Закрыть"><i data-lucide="x" class="icon-inline"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="stats-bar" id="refill-kpis"></div>
+        <div class="panel" style="margin-top:16px">
+          <div class="toolbar">
+            <input id="refill-search" type="search" style="min-width:320px" placeholder="Поиск: TID, серийный номер, адрес, регион, филиал..." oninput="renderRefill()" />
+            <select id="refill-when" onchange="renderRefill()">
+              <option value="all">Все: на 7 дней</option>
+              <option value="today">Сегодня (срочно и попутно)</option>
+              <option value="later">Позже, по сроку</option>
+            </select>
+            <span class="spacer"></span><span class="pager-info" id="refill-count"></span>
+          </div>
+          <div class="table-wrap" style="max-height:62vh;overflow:auto">
+            <table class="data">
+              <thead><tr>
+                <th>Банкомат</th><th class="num">Привезти</th><th class="num">Спрос в сутки</th>
+                <th>Деньги закончатся</th><th>Когда ехать</th><th>Откуда</th>
+              </tr></thead>
+              <tbody id="refill-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="modal-backdrop" id="abc-modal" onclick="if (event.target === this) closeAbcModal()">
     <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="abc-m-title">
       <div class="modal-head">
@@ -1147,6 +1199,7 @@
       if (tab === 'efficiency' && !efData) loadEfficiency();
       if (tab === 'encash' && !enData) loadEncash();
       if (tab === 'abc' && !abcData) loadAbc();
+      if (tab === 'forecast' && refillData) setTimeout(drawTrips, 0);
       history.replaceState(null, '', tab === 'status' ? location.pathname : '#' + tab);
       icons();
     }
@@ -2256,32 +2309,183 @@
       btech:   { label: 'Оценка BTech', cls: 'slate' },
     };
 
+    let refillData = null, refillError = null, tripsMap = null, tripLayers = [];
+    const VISIT = {
+      'срочно':  { label: 'Срочно, сегодня', cls: 'danger' },
+      'попутно': { label: 'Попутно, сегодня', cls: 'purple' },
+      'по сроку': { label: 'По сроку', cls: 'slate' },
+      'без маршрута': { label: 'Без маршрута', cls: 'warning' },
+    };
+    const TRIP_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4d7c0f', '#9333ea', '#ea580c'];
+    const atmText = a => [a.tid, a.serial, a.atm_id, a.registry_terminal_id, a.address, a.place, a.region, a.branch,
+      a.registry_branch, a.branch?.name, a.branch?.address].map(v => (v && typeof v === 'object') ? '' : String(v ?? '')).join(' ').toLowerCase();
+    const matches = (a, q) => !q || q.split(/\s+/).every(w => atmText(a).includes(w));
+    const fmtMin = m => m == null ? '—' : m < 60 ? `${Math.round(m)} мин` : `${Math.floor(m / 60)} ч ${String(Math.round(m % 60)).padStart(2, '0')} мин`;
+    const hhmm = v => v ? new Date(v).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
+    const dateShort = v => v ? new Date(v + (v.length === 10 ? 'T12:00' : '')).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' }) : '—';
+
     async function loadForecast() {
       try {
         forecastData = await getJson('/api/analytics/forecast');
       } catch (e) {
-        document.getElementById('fc-body').innerHTML = `<tr><td colspan="7" class="empty">Ошибка загрузки: ${esc(e.message)}</td></tr>`;
+        document.getElementById('fc-body').innerHTML = `<tr><td colspan="6" class="empty">Ошибка загрузки: ${esc(e.message)}</td></tr>`;
         return;
       }
       renderHeroMeta();
-      const s = forecastData.summary;
-      const horizon = forecastData.run?.horizon_days || 7;
-      document.getElementById('fc-kpis').innerHTML = s ? [
-        { label: 'Снимут за 24 ч', value: money(s.withdrawal_24h), icon: 'banknote', hint: `${s.atms} ATM` },
-        { label: `Снимут за ${horizon} дн`, value: money(s.withdrawal_horizon), icon: 'calendar-range' },
-        { label: 'Low-cash ≤ 24 ч', value: num(s.low_cash_24h), icon: 'alarm-clock', tone: 'danger', hint: 'нужна инкассация' },
-        { label: 'Low-cash ≤ 72 ч', value: num(s.low_cash_72h), icon: 'clock', tone: 'warning' },
-        { label: `Опустеют за ${horizon} дн`, value: num(s.cashout_horizon), icon: 'battery-warning', tone: 'danger', hint: `в ближайшие 24 ч: ${s.cashout_24h}` },
-        { label: 'Рекомендуемая загрузка', value: money(s.refill_total), icon: 'truck', tone: 'purple', hint: `хватит на ${horizon} дн` },
-      ].map(statBox).join('') : '';
-
-      barChart(document.getElementById('fc-chart'), forecastData.daily.map(d => ({
-        label: dayLabel(d.date), short: dayShort(d.date), value: d.withdrawal, extra: `${d.atms} ATM`,
-      })), { color: 'var(--purple)', valueLabel: 'Прогноз снятий' });
-
+      renderForecastKpis();
       renderModel();
       renderForecastTable();
       icons();
+      loadRefillPlan();
+    }
+
+    async function loadRefillPlan(refresh = false) {
+      try {
+        refillData = await getJson('/api/analytics/refill-plan' + (refresh ? '?refresh=true' : ''));
+        refillError = null;
+      } catch (e) {
+        refillError = e.message;
+      }
+      renderForecastKpis();
+      renderForecastTable();
+      renderTrips();
+      if (document.getElementById('refill-modal').classList.contains('open')) renderRefill();
+      icons();
+    }
+
+    function renderForecastKpis() {
+      const s = forecastData?.summary;
+      if (!s) { document.getElementById('fc-kpis').innerHTML = ''; return; }
+      const horizon = forecastData.run?.horizon_days || 7;
+      const r = refillData?.summary;
+      document.getElementById('fc-kpis').innerHTML = [
+        { label: 'Снимут за 24 ч', value: money(s.withdrawal_24h), icon: 'banknote', hint: `${s.atms} ATM` },
+        { label: `Снимут за ${horizon} дн`, value: money(s.withdrawal_horizon), icon: 'calendar-range' },
+        { label: 'Рекомендуемая загрузка', icon: 'truck', tone: 'purple', action: 'openRefill()',
+          value: r ? money(r.amount_to_bring) : (refillError ? '—' : '...'),
+          hint: r ? `${r.atms} ATM за ${refillData.horizon_days} дн · сегодня ${r.today} · список →`
+                  : (refillError ? 'не удалось посчитать' : 'считаю маршруты...') },
+        { label: `Опустеют за ${horizon} дн`, value: num(s.cashout_horizon), icon: 'battery-warning', tone: 'danger', hint: `в ближайшие 24 ч: ${s.cashout_24h}` },
+      ].map(statBox).join('');
+      icons();
+    }
+
+    function openRefill() {
+      document.getElementById('refill-modal').classList.add('open');
+      renderRefill();
+      icons();
+    }
+    function closeRefill() { document.getElementById('refill-modal').classList.remove('open'); }
+    document.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && document.getElementById('refill-modal').classList.contains('open')) closeRefill();
+    });
+
+    function visitCell(a) {
+      const v = VISIT[a.visit] || { label: a.visit || '—', cls: '' };
+      const today = new Date().toLocaleDateString('sv-SE');
+      const when = a.eta ? `сегодня ~${hhmm(a.eta)}` : (a.visit_date && a.visit_date > today ? dateShort(a.visit_date) : 'сегодня');
+      const trip = a.trip_label ? `<div class="sub">${esc(a.trip_label)}${a.detour_min ? ` · объезд ${a.detour_min} мин` : ''}</div>` : '';
+      return `<span class="pill ${v.cls}">${esc(v.label)}</span><div class="sub">${when}</div>${trip}`;
+    }
+
+    function renderRefill() {
+      const body = document.getElementById('refill-body');
+      if (!refillData) {
+        body.innerHTML = `<tr><td colspan="6" class="empty">${refillError ? 'Ошибка: ' + esc(refillError) : 'Считаю план и маршруты по дорогам...'}</td></tr>`;
+        return;
+      }
+      const s = refillData.summary;
+      document.getElementById('refill-sub').textContent =
+        `Работающие банкоматы, которым по прогнозу понадобится загрузка в ближайшие ${refillData.horizon_days} дн. ` +
+        'Сумма рассчитана так, чтобы инкассаций было 2–3 в месяц и выезды с деньгами в кассетах стоили банку меньше всего.';
+      document.getElementById('refill-kpis').innerHTML = [
+        { label: 'Привезти всего', value: money(s.amount_to_bring), icon: 'banknote', tone: 'purple', hint: `${s.atms} ATM` },
+        { label: 'Сегодня', value: money(s.today_amount), icon: 'truck', tone: 'danger', hint: `${s.today} ATM, из них попутно ${s.attached}` },
+        { label: 'Рейсов сегодня', value: num(s.trips), icon: 'route', hint: `${num(s.distance_km)} км · ${fmtMin(s.duration_min)}` },
+      ].map(statBox).join('');
+      const q = document.getElementById('refill-search').value.trim().toLowerCase();
+      const when = document.getElementById('refill-when').value;
+      const rows = refillData.atms.filter(a => matches(a, q) &&
+        (when === 'all' || (when === 'today') === (a.visit_date <= new Date().toLocaleDateString('sv-SE'))));
+      document.getElementById('refill-count').textContent = `${rows.length} ATM · ${money(rows.reduce((t, a) => t + (a.amount_to_bring || 0), 0))}`;
+      body.innerHTML = rows.map(a => `
+        <tr>
+          <td><div class="strong">${atmLink(a.tid, { id: a.atm_id, tid: a.tid })}</div>
+            <div class="sub">${esc(a.address || '—')}</div>
+            <div class="sub">${esc([a.region, a.serial ? 'S/N ' + a.serial : ''].filter(Boolean).join(' · '))}</div></td>
+          <td class="num strong">${money(a.amount_to_bring)}<div class="sub">загрузить до ${money(a.load_uzs)}</div></td>
+          <td class="num">${money(a.demand_per_day)}<div class="sub">остаток ${money(a.available_uzs)}</div></td>
+          <td>${inHours(a.empty_at)}</td>
+          <td>${visitCell(a)}</td>
+          <td>${a.branch ? `${esc(a.branch.name)}<div class="sub">${a.drive_min != null ? fmtMin(a.drive_min) + ' · ' + a.drive_km + ' км' : ''}</div>`
+                         : `<span class="sub">${esc(a.no_route_reason || '—')}</span>`}</td>
+        </tr>`).join('') || '<tr><td colspan="6" class="empty">Нет банкоматов</td></tr>';
+      icons();
+    }
+
+    function renderTrips() {
+      const list = document.getElementById('fc-trips');
+      const sum = document.getElementById('fc-trips-sum');
+      if (!refillData) {
+        list.innerHTML = `<div class="empty">${refillError ? 'Ошибка: ' + esc(refillError) : 'Считаю маршруты по дорогам...'}</div>`;
+        return;
+      }
+      const trips = refillData.trips, s = refillData.summary;
+      sum.textContent = trips.length ? `${trips.length} рейсов · ${s.today} ATM · ${num(s.distance_km)} км · ${money(s.today_amount)}` : '';
+      if (!s.branches) {
+        list.innerHTML = '<div class="empty">Нет филиалов с «Инкассация = 1» и координатами — импортируйте реестр филиалов.</div>';
+      } else if (!trips.length) {
+        list.innerHTML = '<div class="empty">Сегодня ехать никуда не нужно: ни у одного работающего банкомата деньги не закончатся в ближайшие сутки.</div>';
+      } else {
+        list.innerHTML = trips.map((t, i) => `
+          <div class="trip" id="trip-${i}" onclick="focusTrip(${i})">
+            <div class="trip-head"><span class="trip-dot" style="background:${TRIP_COLORS[i % TRIP_COLORS.length]}"></span>
+              ${esc(t.label)}<span class="spacer"></span><span class="strong">${money(t.amount_to_bring)}</span></div>
+            <div class="trip-meta"><span>${esc(t.region || '')}</span><span>${t.stops.length} ATM</span>
+              <span>${t.distance_km} км</span><span>${fmtMin(t.duration_min)} с остановками</span>
+              <span>${hhmm(t.start_at)}–${hhmm(t.end_at)}</span>
+              ${t.routing_provider !== 'osrm' ? '<span class="pill warning">дороги недоступны — по прямой</span>' : ''}</div>
+            <ol class="trip-stops">${t.stops.map(st => `<li>${hhmm(st.eta)} · <b>${esc(st.tid)}</b> ${esc(st.address || '')}
+              · ${money(st.amount_to_bring)} <span class="pill ${VISIT[st.visit]?.cls || ''}">${esc(st.visit)}</span></li>`).join('')}</ol>
+          </div>`).join('');
+      }
+      drawTrips();
+    }
+
+    function drawTrips() {
+      const el = document.getElementById('fc-map');
+      if (!window.L || !el || !el.offsetParent) return;
+      if (!tripsMap) {
+        tripsMap = L.map(el, { scrollWheelZoom: false }).setView([41.3, 64.5], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(tripsMap);
+      }
+      tripLayers.forEach(l => l.remove());
+      tripLayers = [];
+      const bounds = [];
+      (refillData?.trips || []).forEach((t, i) => {
+        const color = TRIP_COLORS[i % TRIP_COLORS.length];
+        const g = L.featureGroup();
+        L.polyline(t.geometry.map(p => [p.lat, p.lon]), { color, weight: 4, opacity: .8 }).addTo(g);
+        L.marker([t.branch.lat, t.branch.lon], { icon: L.divIcon({ className: '', html:
+          `<div style="width:14px;height:14px;background:${color};border:2px solid #fff;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.4)"></div>`,
+          iconSize: [14, 14], iconAnchor: [7, 7] }) }).bindTooltip(`${esc(t.branch.name)} — выезд`).addTo(g);
+        t.stops.forEach((st, k) => L.circleMarker([st.lat, st.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color,
+          fillOpacity: st.visit === 'попутно' ? .55 : 1 })
+          .bindTooltip(`${k + 1}. ${esc(st.tid)} · ${money(st.amount_to_bring)} · ${esc(st.visit)} · ~${hhmm(st.eta)}`).addTo(g));
+        g.on('click', () => focusTrip(i));
+        g.addTo(tripsMap);
+        tripLayers.push(g);
+        t.geometry.forEach(p => bounds.push([p.lat, p.lon]));
+      });
+      setTimeout(() => tripsMap.invalidateSize(), 0);
+      if (bounds.length) tripsMap.fitBounds(bounds, { padding: [20, 20] });
+    }
+
+    function focusTrip(i) {
+      document.querySelectorAll('.trip').forEach((el, k) => el.classList.toggle('on', k === i && !el.classList.contains('on')));
+      const g = tripLayers[i];
+      if (g && tripsMap) tripsMap.fitBounds(g.getBounds(), { padding: [30, 30] });
+      document.getElementById('trip-' + i)?.scrollIntoView({ block: 'nearest' });
     }
 
     function renderModel() {
@@ -2313,23 +2517,29 @@
       if (!forecastData) return;
       const q = document.getElementById('fc-search').value.trim().toLowerCase();
       const win = document.getElementById('fc-window').value;
+      const plan = new Map((refillData?.atms || []).map(a => [a.atm_id, a]));
       const rows = forecastData.atms.filter(a =>
-        (win === 'all' || (a.hours_to_low_cash != null && a.hours_to_low_cash <= +win)) &&
-        (!q || [a.tid, a.address, a.region, a.branch].some(v => String(v || '').toLowerCase().includes(q))));
+        (win === 'all' || (a.hours_to_cashout != null && a.hours_to_cashout <= +win)) && matches(a, q));
       const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
       fcPage = Math.min(fcPage, pages);
       document.getElementById('fc-count').textContent = `${rows.length} ATM`;
-      document.getElementById('fc-body').innerHTML = rows.slice((fcPage - 1) * PAGE_SIZE, fcPage * PAGE_SIZE).map(a => `
-        <tr>
-          <td><div class="strong">${atmLink(a.tid, {id: a.atm_id, tid: a.tid})}</div><div class="sub">${esc(a.address || '—')}</div>
-            <div class="sub">${esc([a.region, a.branch].filter(Boolean).join(' · '))}</div></td>
+      document.getElementById('fc-body').innerHTML = rows.slice((fcPage - 1) * PAGE_SIZE, fcPage * PAGE_SIZE).map(a => {
+        const p = plan.get(a.atm_id);
+        const load = p ? `<span class="strong">${money(p.amount_to_bring)}</span><div class="sub">до ${money(p.load_uzs)}</div>
+            <div class="sub">${p.visit === 'по сроку' ? 'ехать ' + dateShort(p.visit_date) : esc(VISIT[p.visit]?.label || '')}${p.visit === 'без маршрута' ? ': ' + esc(p.no_route_reason || '') : ''}</div>`
+          : (refillData?.blocked?.[a.atm_id]
+            ? `<span class="pill warning">нужен техник</span><div class="sub">${esc(refillData.blocked[a.atm_id])}</div>`
+            : `<span class="sub">${refillData ? 'не нужно 7 дн' : '...'}</span>`);
+        return `<tr>
+          <td><div class="strong">${atmLink(a.tid, { id: a.atm_id, tid: a.tid })}</div><div class="sub">${esc(a.address || '—')}</div>
+            <div class="sub">${esc([a.region, a.branch, a.serial ? 'S/N ' + a.serial : ''].filter(Boolean).join(' · '))}</div></td>
           <td class="num">${money(a.balance)}</td>
           <td class="num">${money(a.withdrawal_24h)}</td>
-          <td>${inHours(a.low_cash_at)}</td>
           <td>${inHours(a.cashout_at)}</td>
-          <td class="num strong">${a.refill_uzs ? money(a.refill_uzs) : '—'}</td>
+          <td class="num">${load}</td>
           <td>${pill(METHOD, a.method)}<div class="sub">история ${a.history_days} дн</div></td>
-        </tr>`).join('') || `<tr><td colspan="7" class="empty">${forecastData.run ? 'Нет банкоматов в выбранном окне' : 'Прогноз ещё не построен'}</td></tr>`;
+        </tr>`;
+      }).join('') || `<tr><td colspan="6" class="empty">${forecastData.run ? 'Нет банкоматов в выбранном окне' : 'Прогноз ещё не построен'}</td></tr>`;
       renderPager('fc-pager', rows.length, fcPage, pages, 'goFcPage');
     }
     function goFcPage(p) {
@@ -2356,6 +2566,7 @@
         alert('Не удалось переобучить модель: ' + e.message);
       }
       await loadForecast();
+      loadRefillPlan(true);
       await loadStatus();
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="rotate-cw" class="icon-inline"></i> Переобучить';

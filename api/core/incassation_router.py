@@ -637,6 +637,105 @@ def osrm_route_geometry(points: Sequence[Dict[str, Any]], timeout: int = 15) -> 
     return geom_all or None, dist_all if geom_all else None
 
 
+OSRM_TABLE_MAX = 90   # публичный OSRM принимает до 100 точек в одном запросе таблицы
+
+
+def _osrm_get(url: str, timeout: int) -> Optional[Dict[str, Any]]:
+    try:
+        import ssl
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except Exception:
+            ctx = ssl.create_default_context()
+        req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
+        with opener.open(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        log.warning("OSRM unavailable: %s", exc)
+        return None
+    return payload if payload.get("code") == "Ok" else None
+
+
+def straight_leg(a: Dict[str, Any], b: Dict[str, Any], speed_kmh: float = AVG_SPEED_KMH) -> Tuple[float, float]:
+    """Запасная оценка без OSRM: (минуты, км) по прямой × ROAD_FACTOR."""
+    d = km(a, b) * ROAD_FACTOR
+    return d / (speed_kmh or AVG_SPEED_KMH) * 60.0, d
+
+
+def road_matrix(
+    sources: Sequence[Dict[str, Any]],
+    destinations: Sequence[Dict[str, Any]],
+    timeout: int = 20,
+) -> Tuple[List[List[float]], List[List[float]], str]:
+    """Время (мин) и расстояние (км) по дорогам от каждой точки sources до каждой destinations.
+
+    OSRM table, порциями до OSRM_TABLE_MAX точек. Пара, которую OSRM не посчитал, и весь
+    расчёт без связи с OSRM — по прямой × ROAD_FACTOR. Третий элемент — "osrm" или "straight"."""
+    n, m = len(sources), len(destinations)
+    minutes = [[0.0] * m for _ in range(n)]
+    kms = [[0.0] * m for _ in range(n)]
+    for i, a in enumerate(sources):
+        for j, b in enumerate(destinations):
+            minutes[i][j], kms[i][j] = straight_leg(a, b)
+    if not n or not m:
+        return minutes, kms, "straight"
+    provider = "osrm"
+    src_step = max(1, min(n, OSRM_TABLE_MAX // 2))
+    dst_step = max(1, OSRM_TABLE_MAX - src_step)
+    for si in range(0, n, src_step):
+        src = list(sources[si:si + src_step])
+        for di in range(0, m, dst_step):
+            dst = list(destinations[di:di + dst_step])
+            pts = src + dst
+            coords = ";".join(f"{float(p['lon']):.6f},{float(p['lat']):.6f}" for p in pts)
+            s_idx = ";".join(str(k) for k in range(len(src)))
+            d_idx = ";".join(str(len(src) + k) for k in range(len(dst)))
+            payload = _osrm_get(
+                f"{OSRM_BASE}/table/v1/driving/{coords}?sources={s_idx}&destinations={d_idx}"
+                "&annotations=duration,distance",
+                timeout,
+            )
+            if not payload:
+                provider = "straight"
+                continue
+            for i, row in enumerate(payload.get("durations") or []):
+                for j, sec in enumerate(row):
+                    dist = (payload.get("distances") or [[None] * len(row)] * len(src))[i][j]
+                    if sec is not None and dist is not None:
+                        minutes[si + i][di + j] = float(sec) / 60.0
+                        kms[si + i][di + j] = float(dist) / 1000.0
+    return minutes, kms, provider
+
+
+def order_by_time(matrix: List[List[float]], stops: List[int], depot: int = 0) -> List[int]:
+    """Порядок объезда stops (индексы матрицы времени) из depot и обратно: ближайший сосед + 2-opt."""
+    if len(stops) <= 1:
+        return list(stops)
+    rest, cur, seq = set(stops), depot, []
+    while rest:
+        nxt = min(rest, key=lambda k: matrix[cur][k])
+        seq.append(nxt)
+        rest.remove(nxt)
+        cur = nxt
+
+    def length(s: List[int]) -> float:
+        path = [depot, *s, depot]
+        return sum(matrix[path[i]][path[i + 1]] for i in range(len(path) - 1))
+
+    best, improved = length(seq), True
+    while improved:
+        improved = False
+        for i in range(len(seq) - 1):
+            for j in range(i + 1, len(seq)):
+                cand = seq[:i] + seq[i:j + 1][::-1] + seq[j + 1:]
+                c = length(cand)
+                if c < best - 1e-9:
+                    seq, best, improved = cand, c, True
+    return seq
+
+
 def _snap_cars_to_roads(cars: List[Dict[str, Any]], speed_kmh: float) -> None:
     speed = speed_kmh or AVG_SPEED_KMH
 
