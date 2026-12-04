@@ -106,6 +106,7 @@ def apply_security_headers(response: Response, path: str = "") -> Response:
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data: https://unpkg.com https://cdn.jsdelivr.net https://fonts.gstatic.com; "
         "connect-src 'self'; "
+        "frame-src https://www.openstreetmap.org; "
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         "form-action 'self'",

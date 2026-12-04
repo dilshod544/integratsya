@@ -5,105 +5,198 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Карточка банкомата</title>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    @property --angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
     :root { --bg: #eef2f7; --surface: #fff; --surface-2: #f7f9fc; --border: #e2e8f0; --border-strong: #cbd5e1;
-      --text: #0f172a; --muted: #64748b; --primary: #1d4ed8; --grid: #e8eef5;
-      --good-bg: #ecfdf3; --good: #067647; --warn-bg: #fffaeb; --warn: #b54708; --bad-bg: #fef3f2; --bad: #b42318; }
+      --text: #0f172a; --muted: #64748b; --primary: #1d4ed8; --primary-2: #3b82f6; --grid: #e8eef5;
+      --good-bg: #ecfdf3; --good: #067647; --warn-bg: #fffaeb; --warn: #b54708; --bad-bg: #fef3f2; --bad: #b42318;
+      --fc-good: #16a34a; --fc-bad: #dc2626; --radius: 18px; }
     body { font-family: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--bg); font-size: 13px; line-height: 1.45; }
-    header { background: #fff; border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; position: sticky; top: 0; z-index: 10; }
-    header h1 { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
-    header a { color: var(--primary); text-decoration: none; font-weight: 700; }
+    a { color: var(--primary); }
+    .ico, svg.lucide { width: 16px; height: 16px; stroke-width: 2; flex: none; }
+
+    header { background: rgba(255,255,255,.88); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px);
+      border-bottom: 1px solid var(--border); padding: 10px 24px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 10; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand .logo { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: #fff;
+      background: linear-gradient(135deg, #1d4ed8, #3b82f6); box-shadow: 0 6px 14px -4px rgba(29,78,216,.45); }
+    .brand .logo svg { width: 18px; height: 18px; }
+    .brand h1 { font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+    .brand small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 500; }
     .spacer { flex: 1; }
-    input[type=search] { font: inherit; border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 12px; width: min(340px, 100%); background: var(--surface-2); }
-    main { padding: 16px 20px 48px; max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; min-width: 0; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
-    h2 { font-size: 13px; font-weight: 800; margin-bottom: 12px; letter-spacing: .02em; text-transform: uppercase; color: #334155; }
-    h3 { font-size: 12px; font-weight: 800; margin: 14px 0 8px; color: #475569; text-transform: uppercase; letter-spacing: .03em; }
+    .hnav { display: flex; gap: 4px; }
+
+    .btn { font: inherit; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; border-radius: 999px;
+      border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); text-decoration: none; cursor: pointer; white-space: nowrap;
+      transition: background .15s, transform .15s, box-shadow .15s, border-color .15s, color .15s; }
+    .btn:hover { background: var(--surface-2); border-color: #94a3b8; transform: translateY(-1px); box-shadow: 0 6px 14px -8px rgba(15,23,42,.35); }
+    .btn:active { transform: none; box-shadow: none; }
+    .btn:focus-visible, .tabs button:focus-visible, .seg button:focus-visible { outline: 3px solid rgba(59,130,246,.35); outline-offset: 2px; }
+    .btn.primary { background: linear-gradient(135deg, #1d4ed8, #2563eb); color: #fff; border-color: transparent; }
+    .btn.primary:hover { background: linear-gradient(135deg, #1e40af, #1d4ed8); }
+    .btn.ghost { border-color: transparent; background: transparent; color: #475569; }
+    .btn.ghost:hover { background: #eef2ff; color: var(--primary); box-shadow: none; }
+    .btn.icon { padding: 8px; }
+
+    /* Анимированная окантовка ключевых кнопок */
+    .glow { position: relative; isolation: isolate; border-color: transparent !important; }
+    .glow::before { content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; z-index: -1; pointer-events: none;
+      background: conic-gradient(from var(--angle), #1d4ed8, #22c55e, #06b6d4, #8b5cf6, #1d4ed8);
+      -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+      animation: spin 3.2s linear infinite; }
+    @keyframes spin { to { --angle: 360deg; } }
+    @media (prefers-reduced-motion: reduce) { .glow::before { animation: none; } }
+
+    .search { position: relative; display: flex; }
+    .search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+    input[type=search] { font: inherit; border: 1px solid var(--border-strong); border-radius: 999px; padding: 8px 14px 8px 36px; width: min(300px, 70vw);
+      background: var(--surface-2); transition: border-color .15s, box-shadow .15s, background .15s; }
+    input[type=search]:focus { outline: none; border-color: var(--primary-2); box-shadow: 0 0 0 4px rgba(59,130,246,.15); background: #fff; }
+
+    main { padding: 20px 24px 56px; max-width: 1280px; margin: 0 auto; display: grid; gap: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; min-width: 0;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 28px -18px rgba(15,23,42,.18); }
+    h2 { font-size: 15px; font-weight: 800; letter-spacing: -.005em; margin-bottom: 12px; display: flex; align-items: center; gap: 9px; }
+    .ico-box { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: #eff6ff; color: var(--primary); flex: none; }
+    .ico-box svg { width: 16px; height: 16px; }
+    .ico-box.green { background: var(--good-bg); color: var(--good); }
+    .ico-box.amber { background: var(--warn-bg); color: var(--warn); }
+    .ico-box.violet { background: #f5f3ff; color: #6d28d9; }
+    h3 { font-size: 11.5px; font-weight: 800; margin: 14px 0 8px; color: #475569; text-transform: uppercase; letter-spacing: .04em; }
     .hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
-    .overview { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); align-items: start; }
-    .stack { display: grid; gap: 16px; }
+    .head-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+    .head-row h2 { margin: 0; }
+
+    .trio { display: grid; gap: 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; }
+    @media (max-width: 1080px) { .trio { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .trio { grid-template-columns: minmax(0, 1fr); } header { padding: 10px 14px; } main { padding: 14px; } .hnav { display: none; } }
     .cols { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    @media (max-width: 980px) { .overview, .cols { grid-template-columns: minmax(0, 1fr); } }
-    .title-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-    .title-row .tid { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
-    .meta { color: var(--muted); font-size: 13px; }
-    .status-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-    .status-row .hint { margin-right: 2px; }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-    .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
-    .kpi .v { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-    .kpi .l { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
-    .loc-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); align-items: stretch; }
-    @media (max-width: 720px) { .loc-grid { grid-template-columns: 1fr; } }
-    .loc-addr { font-size: 18px; font-weight: 750; line-height: 1.35; margin-bottom: 6px; }
-    .loc-place { color: var(--muted); margin-bottom: 10px; }
-    .loc-coords { font-variant-numeric: tabular-nums; font-weight: 700; margin-bottom: 8px; }
-    .loc-src { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; margin-bottom: 10px; }
+    @media (max-width: 980px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+
+    /* Шапка банкомата */
+    .hero { display: grid; gap: 14px; }
+    .hero-top { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+    .hero-icon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; color: #fff; flex: none;
+      background: linear-gradient(135deg, #0f172a, #1d4ed8); box-shadow: 0 10px 20px -10px rgba(29,78,216,.6); }
+    .hero-icon svg { width: 26px; height: 26px; }
+    .title-row { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+    .title-row .tid { font-size: 28px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+    .title-row .serial { font-size: 15px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .meta { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+    .meta svg { width: 14px; height: 14px; }
+    .hero-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+    .status-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 11px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+    .status-row .stamp { color: var(--muted); font-size: 12px; margin-left: 4px; display: inline-flex; align-items: center; gap: 5px; }
+    .status-row .stamp svg { width: 13px; height: 13px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    .kpi { position: relative; background: var(--surface-2); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; display: flex; gap: 12px; align-items: flex-start; }
+    .kpi .v { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1.2; }
+    .kpi .l { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    .kpi .s { font-size: 11.5px; color: #475569; margin-top: 2px; font-weight: 600; }
+    .kpi.accent { background: linear-gradient(135deg, #f8fbff, #eef4ff); }
+    .kpi.accent.bad .v { color: var(--bad); }
+    .kpi.accent.warn .v { color: var(--warn); }
+    .kpi.accent.good .v { color: var(--good); }
+    .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #6d28d9; background: #f5f3ff; padding: 2px 7px; border-radius: 999px; }
+
+    .loc-addr { font-size: 15px; font-weight: 750; line-height: 1.35; margin-bottom: 4px; }
+    .loc-place { color: var(--muted); margin-bottom: 6px; }
+    .loc-coords { font-variant-numeric: tabular-nums; font-weight: 700; margin-bottom: 8px; font-size: 12px; color: #475569; }
+    .loc-src { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; margin-bottom: 8px; }
     .loc-src.registry { background: var(--warn-bg); color: var(--warn); }
-    .loc-links a { color: var(--primary); font-weight: 700; text-decoration: none; margin-right: 12px; }
-    .map-frame { width: 100%; height: 180px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+    .loc-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .loc-links .btn { padding: 6px 12px; font-size: 12px; }
+    .map-frame { width: 100%; height: 170px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--surface-2); margin-top: 6px; }
     .map-frame iframe { width: 100%; height: 100%; border: 0; }
     .map-empty { height: 100%; display: grid; place-items: center; color: var(--muted); padding: 12px; text-align: center; }
-    .field-groups { display: grid; gap: 14px; }
-    .field-group { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .field-groups { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+    .field-group { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; }
     .field-group h3 { margin: 0 0 8px; }
-    dl { display: grid; grid-template-columns: minmax(108px, 36%) minmax(0, 1fr); gap: 7px 12px; }
+    dl { display: grid; grid-template-columns: minmax(108px, 40%) minmax(0, 1fr); gap: 7px 12px; }
     dt { color: var(--muted); }
     dd { font-weight: 650; overflow-wrap: anywhere; }
-    .device-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .device-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
+    .device-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .device-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; }
     .device-item span:first-child { color: var(--muted); font-size: 12px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: #f1f5f9; color: #475569; }
+    .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; background: #f1f5f9; color: #475569; }
     .badge.ok { background: var(--good-bg); color: var(--good); }
     .badge.warn { background: var(--warn-bg); color: var(--warn); }
     .badge.bad { background: var(--bad-bg); color: var(--bad); }
-    .cassette { margin-bottom: 11px; }
-    .cassette .top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .cassette { margin-bottom: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+    .cassette.usd { background: #f0fdfa; border-color: #99f6e4; }
+    .cassette .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
     .meter { height: 7px; background: var(--grid); border-radius: 99px; overflow: hidden; }
-    .meter div { height: 100%; background: var(--primary); border-radius: 99px; }
-    .scroll { overflow: auto; border: 1px solid var(--border); border-radius: 10px; }
+    .meter div { height: 100%; background: linear-gradient(90deg, #3b82f6, #1d4ed8); border-radius: 99px; }
+    .scroll { overflow: auto; border: 1px solid var(--border); border-radius: 14px; }
     table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
-    th { background: var(--surface-2); text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; font-weight: 700; position: sticky; top: 0; }
-    td { padding: 6px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { background: var(--surface-2); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; font-weight: 700; position: sticky; top: 0; color: #334155; }
+    td { padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    tbody tr:hover td { background: #f8fafc; }
     td.wrap { white-space: normal; min-width: 200px; }
     .r { text-align: right; }
     tr.cycle { cursor: pointer; }
-    tr.cycle:hover td { background: var(--surface-2); }
     tr.cycle td:first-child::before { content: '▸ '; color: var(--muted); }
     tr.cycle.open td:first-child::before { content: '▾ '; }
     tr.detail td { background: var(--surface-2); white-space: normal; padding: 10px 12px; }
     .detail-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-    #chart { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 190px; border-bottom: 1px solid var(--border-strong); padding-top: 18px;
+    #chart { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 170px; border-bottom: 1px solid var(--border-strong); padding-top: 18px;
       background-image: linear-gradient(var(--grid) 1px, transparent 1px); background-size: 100% 25%; }
-    .col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; }
+    .col { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; border-radius: 6px; }
     .col:hover { background: rgba(29,78,216,.06); }
-    .bar { width: min(100%, 38px); background: var(--primary); border-radius: 4px 4px 0 0; }
+    .bar { width: min(100%, 34px); background: linear-gradient(180deg, #3b82f6, #1d4ed8); border-radius: 6px 6px 0 0; }
     .bar.open { opacity: .5; }
     .bar.none { height: 2px; background: var(--border-strong); border-radius: 0; }
     .col .peak { position: absolute; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; }
-    #chart-x { display: flex; gap: 2px; margin-top: 4px; }
+    #chart-x { display: flex; gap: 3px; margin-top: 4px; margin-bottom: 14px; }
     #chart-x span { flex: 1; min-width: 0; text-align: center; font-size: 10.5px; color: var(--muted); overflow: hidden; white-space: nowrap; }
     .line-chart { position: relative; width: 100%; touch-action: pan-y; }
-    .line-chart svg { display: block; width: 100%; }
+    .line-chart svg { display: block; width: 100%; height: auto; }
     .line-chart text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
     .line-chart text.direct { fill: var(--text); font-weight: 700; }
-    #tip { position: fixed; display: none; pointer-events: none; z-index: 30; background: #0f172a; color: #fff; padding: 7px 10px; border-radius: 8px; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-    details summary { cursor: pointer; font-weight: 800; }
-    pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; background: var(--surface-2); padding: 10px; border-radius: 8px; max-height: 60vh; overflow: auto; margin-top: 8px; }
-    #error { padding: 14px; background: var(--bad-bg); color: var(--bad); border-radius: 8px; font-weight: 600; }
-    .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; }
-    .seg button { font: inherit; font-weight: 700; border: 0; background: var(--surface); color: var(--muted); padding: 6px 12px; cursor: pointer; }
-    .seg button.on { background: var(--primary); color: #fff; }
-    .day-pick { font: inherit; font-weight: 650; border: 1px solid var(--border-strong); border-radius: 10px; padding: 6px 10px; background: var(--surface-2); color: var(--text); }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: #475569; margin: 2px 0 6px; }
+    .legend span { display: inline-flex; align-items: center; gap: 7px; }
+    .legend i { display: inline-block; width: 20px; height: 4px; border-radius: 3px; }
+    .legend i.dash { height: 0; border-top: 2px dashed var(--fc-bad); border-radius: 0; }
+    .mini-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .mini { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; }
+    .mini .v { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .mini .l { font-size: 11.5px; color: var(--muted); }
+    #tip { position: fixed; display: none; pointer-events: none; z-index: 30; background: rgba(15,23,42,.96); color: #fff; padding: 8px 11px; border-radius: 12px; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; box-shadow: 0 10px 24px -10px rgba(0,0,0,.5); }
+    details summary { cursor: pointer; font-weight: 700; color: var(--primary); }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; line-height: 1.45; background: var(--surface-2); padding: 12px; border-radius: 12px; max-height: 60vh; overflow: auto; margin-top: 8px; }
+    #error { padding: 14px 16px; background: var(--bad-bg); color: var(--bad); border-radius: 14px; font-weight: 600; }
+    .seg, .tabs { display: inline-flex; gap: 3px; padding: 3px; background: #f1f5f9; border: 1px solid var(--border); border-radius: 999px; flex-wrap: wrap; }
+    .seg button, .tabs button { font: inherit; font-weight: 700; border: 0; background: transparent; color: var(--muted); padding: 6px 14px; border-radius: 999px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: background .15s, color .15s, box-shadow .15s; }
+    .seg button:hover, .tabs button:hover { color: var(--text); background: rgba(255,255,255,.7); }
+    .seg button.on, .tabs button.on { background: #fff; color: var(--primary); box-shadow: 0 1px 2px rgba(15,23,42,.08), 0 4px 10px -6px rgba(29,78,216,.45); }
+    .tabs { margin-bottom: 14px; }
+    .tabs button svg { width: 15px; height: 15px; }
+    .pane { display: none; animation: fade .2s ease; }
+    .pane.on { display: block; }
+    .pane .card { border: 0; box-shadow: none; padding: 0; background: none; border-radius: 0; }
+    .pane .card + .card { margin-top: 16px; }
+    @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .day-pick { font: inherit; font-weight: 650; border: 1px solid var(--border-strong); border-radius: 999px; padding: 6px 12px; background: var(--surface-2); color: var(--text); }
   </style>
 </head>
 <body>
   <header>
-    <h1>Карточка банкомата</h1>
-    <a href="/dashboard/index.html" id="back">← Назад</a>
+    <a href="/dashboard/index.html" id="back" class="btn ghost" title="Назад"><i data-lucide="arrow-left"></i> Назад</a>
+    <div class="brand">
+      <span class="logo"><i data-lucide="landmark"></i></span>
+      <div><h1>Карточка банкомата</h1><small>Мониторинг сети ATM</small></div>
+    </div>
     <div class="spacer"></div>
-    <input type="search" id="find" list="atm-options" placeholder="TID или ID банкомата" aria-label="Найти банкомат">
+    <nav class="hnav">
+      <a class="btn ghost" href="/dashboard/analytics.html"><i data-lucide="bar-chart-3"></i> Аналитика</a>
+      <a class="btn ghost" href="/dashboard/map.html"><i data-lucide="map"></i> Карта</a>
+    </nav>
+    <label class="search"><i data-lucide="search"></i>
+      <input type="search" id="find" list="atm-options" placeholder="TID или ID банкомата" aria-label="Найти банкомат"></label>
     <datalist id="atm-options"></datalist>
   </header>
   <main id="root"><p class="hint">Введи TID или ID банкомата вверху.</p></main>
@@ -122,6 +215,10 @@
   const dt = (v) => v ? new Date(v).toLocaleString('ru-RU', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—';
   const dshort = (v) => new Date(v).toLocaleDateString('ru-RU', { timeZone: TZ, day: '2-digit', month: '2-digit' });
   const ruDay = (d) => String(d).slice(0, 10).split('-').reverse().join('.');
+  const dtm = (v) => v ? new Date(v).toLocaleString('ru-RU', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const icon = (name) => `<i data-lucide="${name}"></i>`;
+  const head = (name, title, tone) => `<h2><span class="ico-box ${tone || ''}">${icon(name)}</span>${esc(title)}</h2>`;
+  const paintIcons = () => { if (window.lucide) window.lucide.createIcons(); };
   const get = (o, ...path) => path.reduce((x, k) => (x == null ? x : x[k]), o);
 
   function statusClass(v) {
@@ -140,37 +237,57 @@
     return `<section class="card" style="background:var(--warn-bg);border-color:#fedf89"><b>В BTech несколько записей с TID ${esc(d.atm.tid)}.</b> Показана ID ${d.atm.id}. Другая запись: ${links}</section>`;
   }
 
+  // Когда кончатся деньги по прогнозу XGBoost (от текущего остатка).
+  function cashoutInfo(f) {
+    if (!f) return { v: '—', l: 'прогноза для этого банкомата нет', cls: '' };
+    if (!f.cashout_at) return { v: 'хватит', l: `на все ${f.days.length} дн. прогноза`, cls: 'good' };
+    const h = (new Date(f.cashout_at) - Date.now()) / 3600000;
+    const v = h <= 0.5 ? 'уже пуст' : h < 24 ? `≈ ${Math.round(h)} ч` : `≈ ${Math.floor(h / 24)} д ${Math.round(h % 24)} ч`;
+    return { v, l: h <= 0.5 ? 'по прогнозу денег нет' : 'около ' + dtm(f.cashout_at), cls: h < 24 ? 'bad' : h < 72 ? 'warn' : 'good' };
+  }
+
   function renderHero(d) {
-    const a = d.atm, s = d.snapshot || {}, raw = s.raw_json || {};
-    const open = d.encashments.find((c) => !c.finished_at);
+    const a = d.atm, s = d.snapshot || {}, raw = s.raw_json || {}, f = d.forecast;
+    const open = d.encashments.find((c) => !c.finished_at) || d.encashments[0];
     const initial = get(raw, 'cdmInitialAmount', 'totalUzs') ?? s.cdm_initial_uzs;
     const left = s.cdm_total_uzs;
-    const pct = initial > 0 && left != null ? Math.round(100 * left / initial) + '% от загрузки' : '';
-    const forecast = d.turnover && d.turnover.forecast_hours > 0
-      ? `≈ ${Math.floor(d.turnover.forecast_hours / 24)} д ${Math.floor(d.turnover.forecast_hours % 24)} ч` : '—';
     const avail = s.cdm_available_uzs;
-    const availNote = avail != null && left != null && avail < left ? 'часть денег в неисправных кассетах' : 'можно выдать прямо сейчас';
+    const pct = initial > 0 && left != null ? Math.round(100 * left / initial) + '% от загрузки' : '';
+    const availNote = avail == null ? '' : avail < left ? `доступно ${mln(avail)} — часть в неисправных кассетах` : 'всё доступно к выдаче';
+    const co = cashoutInfo(f);
     const where = [a.place, a.address].filter((x) => x && String(x).trim()).join(' · ') || 'Адрес не задан в BTech';
-    return `<section class="card">
-      <div class="title-row">
-        <span class="tid">${val(a.tid)}</span>
-        <span class="meta">ID ${a.id}</span>
+    const chip = (label, v) => `<span class="chip">${label} ${badge(v)}</span>`;
+    return `<section class="card hero">
+      <div class="hero-top">
+        <span class="hero-icon">${icon('landmark')}</span>
+        <div style="min-width:0">
+          <div class="title-row">
+            <span class="tid">${val(a.tid)}</span>
+            <span class="serial">ID ${a.id}${a.serial ? ` (${esc(a.serial)})` : ''}</span>
+          </div>
+          <p class="meta">${icon('map-pin')}${esc(where)}</p>
+        </div>
+        <div class="hero-actions">
+          <button type="button" class="btn" id="reload">${icon('refresh-cw')} Обновить</button>
+          <a class="btn primary glow" href="/dashboard/analytics.html#forecast">${icon('truck')} План загрузки</a>
+        </div>
       </div>
-      <p class="meta" style="margin-top:4px">${esc(where)}</p>
       <div class="status-row">
-        <span class="hint">Агент</span>${badge(s.agent_status)}
-        <span class="hint">Платформа</span>${badge(s.platform_status)}
-        <span class="hint">Приложение</span>${badge(s.app_status)}
-        <span class="hint">Хост</span>${badge(s.app_conn_status)}
-        <span class="hint">Обслуживание</span>${badge(s.service_status)}
-        <span class="hint">· данные на ${dt(s.polled_at)}</span>
+        ${chip('Агент', s.agent_status)}${chip('Платформа', s.platform_status)}${chip('Приложение', s.app_status)}
+        ${chip('Хост', s.app_conn_status)}${chip('Обслуживание', s.service_status)}
+        <span class="stamp">${icon('clock-3')} данные на ${dtm(s.polled_at)}</span>
       </div>
       <div class="kpis">
-        <div class="kpi"><div class="v">${left == null ? '—' : mln(left)}</div><div class="l">Остаток в кассетах ${pct ? '· ' + pct : ''}</div></div>
-        <div class="kpi"><div class="v">${avail == null ? '—' : mln(avail)}</div><div class="l">Доступно · ${availNote}</div></div>
-        <div class="kpi"><div class="v">${initial == null ? '—' : mln(initial)}</div><div class="l">Последняя загрузка</div></div>
-        <div class="kpi"><div class="v">${forecast}</div><div class="l">Прогноз BTech до конца денег</div></div>
-        <div class="kpi"><div class="v">${open && open.dispensed_uzs != null ? mln(open.dispensed_uzs) : '—'}</div><div class="l">Набрано в текущем цикле${open ? ' · с ' + dshort(open.started_at) : ''}</div></div>
+        <div class="kpi"><span class="ico-box">${icon('wallet')}</span><div>
+          <div class="v">${left == null ? '—' : mln(left)}</div><div class="l">Остаток в кассетах${pct ? ' · ' + pct : ''}</div>
+          ${availNote ? `<div class="s">${availNote}</div>` : ''}</div></div>
+        <div class="kpi"><span class="ico-box green">${icon('package-plus')}</span><div>
+          <div class="v">${initial == null ? '—' : mln(initial)}</div><div class="l">Последняя загрузка${open ? ' · ' + dshort(open.started_at) : ''}</div></div></div>
+        <div class="kpi accent ${co.cls}"><span class="ico-box violet">${icon('hourglass')}</span><div>
+          <div class="v">${co.v}</div><div class="l">Деньги закончатся · ${esc(co.l)}</div>
+          <div class="s"><span class="tag">${icon('sparkles').replace('<i ', '<i style="width:11px;height:11px" ')} XGBoost</span></div></div></div>
+        <div class="kpi"><span class="ico-box amber">${icon('trending-down')}</span><div>
+          <div class="v">${f ? mln(f.withdrawal_24h) : '—'}</div><div class="l">Снимут за 24 ч · прогноз</div></div></div>
       </div>
     </section>`;
   }
@@ -190,20 +307,20 @@
       : `<div class="map-frame"><div class="map-empty">Координат нет — точка на карте не ставится</div></div>`;
     const links = hasGps
       ? `<div class="loc-links">
-          <a href="https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=16/${Number(lat)}/${Number(lon)}" target="_blank" rel="noopener">OpenStreetMap</a>
-          <a href="https://yandex.ru/maps/?pt=${Number(lon)},${Number(lat)}&z=16&l=map" target="_blank" rel="noopener">Яндекс.Карты</a>
+          <a class="btn" href="https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=16/${Number(lat)}/${Number(lon)}" target="_blank" rel="noopener">${icon('external-link')} OSM</a>
+          <a class="btn" href="https://yandex.ru/maps/?pt=${Number(lon)},${Number(lat)}&z=16&l=map" target="_blank" rel="noopener">${icon('navigation')} Яндекс.Карты</a>
         </div>` : '';
     return `<section class="card">
-      <h2>Расположение</h2>
-      <div class="loc-grid">
+      ${head('map-pinned', 'Расположение')}
+      <div>
         <div>
           <div class="${srcClass}">Источник: ${esc(src)}</div>
           <div class="loc-addr">${esc(addr)}</div>
           ${a.place && a.address ? `<div class="loc-place">${esc(a.place)}</div>` : ''}
           <div class="loc-coords">${hasGps ? `${Number(lat).toFixed(6)}, ${Number(lon).toFixed(6)}` : '—'}</div>
-          ${links}${regNote}
+          ${regNote}
         </div>
-        ${map}
+        ${map}${links}
       </div>
     </section>`;
   }
@@ -214,7 +331,7 @@
     const app = get(raw, 'inventory', 'appInfo') || {};
     const appPairs = Object.entries(app).filter(([, v]) => v !== null && typeof v !== 'object').map(([k, v]) => [k, val(v)]);
     const group = (title, pairs) => `<div class="field-group"><h3>${esc(title)}</h3>${dl(pairs)}</div>`;
-    return `<section class="card"><h2>Паспорт</h2><div class="field-groups">
+    return `<section class="card"><div class="field-groups">
       ${group('Идентификация', [
         ['Модель', `${val(a.vendor_name)} ${val(a.model_name)}`],
         ['Тип / вариант', `${val(a.type_name)} / ${val(a.variant_name)}`],
@@ -257,11 +374,11 @@
       const sum = (c.count != null && c.nominal != null)
         ? (isUsd ? ` · $${num(Number(c.count) * Number(c.nominal))}` : '')
         : '';
-      return `<div class="cassette" style="${isUsd ? 'background:#f0fdfa;border-radius:10px;padding:8px 10px;border:1px solid #99f6e4' : ''}"><div class="top"><span><b>${esc(c.cassette_index)}.</b> ${name}</span>
+      return `<div class="cassette ${isUsd ? 'usd' : ''}"><div class="top"><span><b>${esc(c.cassette_index)}.</b> ${name}</span>
         <span><b>${num(c.count)}</b>${max ? ' из ' + num(max) : ''}${sum} ${badge(c.status)}</span></div>
         ${max ? `<div class="meter"><div style="width:${width}%"></div></div>` : ''}</div>`;
     }).join('');
-    return `<section class="card"><h2>Кассеты сейчас</h2>${cass || '<p class="hint">Нет данных по кассетам</p>'}</section>`;
+    return `<section class="card">${head('layers', 'Кассеты сейчас')}${cass || '<p class="hint">Нет данных по кассетам</p>'}</section>`;
   }
 
   function renderDevices(d) {
@@ -275,7 +392,7 @@
       ['Чек', s.printer_status], ['Журнал', s.jprinter_status], ['Сканер', s.barcode_reader_status],
       ['VDM', s.vdm_status], ['Супервизор', s.sup_switch_status],
     ].map(([name, st]) => `<div class="device-item"><span>${esc(name)}</span>${badge(st)}</div>`).join('');
-    return `<section class="card"><h2>Устройства</h2>
+    return `<section class="card">${head('cpu', 'Устройства', 'green')}
       <div class="device-grid">${devices}</div>
       <h3>Активность</h3>${dl([
         ['Последняя инкассация', dt(lastAction)],
@@ -291,8 +408,8 @@
     return (end - new Date(c.started_at)) / 86400000;
   }
 
-  let chartMode = 'day'; // day | hour
-  let chartHourDay = ''; // YYYY-MM-DD for hourly filter
+  let chartMode = 'day30'; // day30 | day | hour
+  let chartHourDay = 'last24'; // 'last24' — скользящие сутки, иначе YYYY-MM-DD
 
   function hourDayKey(r) {
     return String(r.day || '').slice(0, 10);
@@ -323,13 +440,44 @@
 
   function ensureHourDay(d) {
     const days = availableHourDays(d);
-    if (!days.length) { chartHourDay = ''; return days; }
+    if (chartHourDay === 'last24') return days;
+    if (!days.length) { chartHourDay = 'last24'; return days; }
     if (!days.includes(chartHourDay)) {
       // предпочитаем последний день с реальными часовыми опросами
       const withPolls = days.filter((x) => pollDays(d).has(x));
       chartHourDay = (withPolls.length ? withPolls : days)[ (withPolls.length ? withPolls : days).length - 1 ];
     }
     return days;
+  }
+
+  /** Скользящие 24 часа: 25 часовых ячеек от (сейчас − 24 ч) до текущего часа.
+   *  В ячейке — последний опрос за этот час; час без опроса — разрыв линии, а не ноль. */
+  function last24Series(d) {
+    const HOUR = 3600000;
+    const cur = new Date(); cur.setMinutes(0, 0, 0);
+    const polls = (d.history_hourly || []).filter((r) => r.at)
+      .map((r) => ({ ...r, t: new Date(r.at) })).filter((r) => r.t >= new Date(cur - 24 * HOUR));
+    const rows = [];
+    let prev = null, prevIdx = -1;
+    for (let k = 24; k >= 0; k--) {
+      const from = new Date(cur - k * HOUR), to = new Date(+from + HOUR);
+      const inHour = polls.filter((p) => p.t >= from && p.t < to);
+      const last = inHour[inHour.length - 1];
+      const bal = last ? last.balance : null;
+      const row = {
+        day: from.toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 13) + ':00',
+        balance: bal, polled: last ? last.day : null, polls: inHour.length, hour_bucket: true,
+        withdrawn: null, withdrawn_gap: false, load: false, notes: {},
+      };
+      if (bal != null && prev != null) {
+        row.load = bal > prev;
+        row.withdrawn = row.load ? null : prev - bal;
+        row.withdrawn_gap = rows.length - prevIdx > 1;
+      }
+      if (bal != null) { prev = bal; prevIdx = rows.length; }
+      rows.push(row);
+    }
+    return rows;
   }
 
   /** Пересчёт «Снято» внутри выбранного дня по каждому опросу (~15 мин). */
@@ -375,13 +523,17 @@
     mode = mode || chartMode;
     if (mode === 'hour') {
       ensureHourDay(d);
+      if (chartHourDay === 'last24') {
+        const rows = last24Series(d);
+        return { rows, source: 'polls', mode: 'hour', coverage: 'last24', filled: rows.filter((r) => r.balance != null).length };
+      }
       const polls = hourlyForDay(d.history_hourly || [], chartHourDay);
       if (polls.length >= 1) return { rows: polls, source: 'polls', mode: 'hour', coverage: 'hourly' };
       const eod = eodOnlyForDay(d, chartHourDay);
       if (eod.length) return { rows: eod, source: 'btech', mode: 'hour', coverage: 'eod_only' };
       return { rows: [], source: null, mode: 'hour', coverage: 'empty' };
     }
-    const h = d.history || [];
+    const h = mode === 'day30' ? (d.history || []).slice(-30) : (d.history || []);
     if (h.length >= 2) return { rows: h, source: 'btech', mode: 'day' };
     const daily = [...(d.daily || [])]
       .filter((r) => r && r.day != null && String(r.day).trim() !== '' && String(r.day) !== 'null')
@@ -429,7 +581,11 @@
       ? ` В ${gaps} точках большой разрыв между опросами — «Снято» может суммировать несколько часов.`
       : ` В ${gaps} днях между точками есть пропуск дат — «Снято» суммирует несколько суток.`) : '';
     let srcHint;
-    if (hourly && series.coverage === 'eod_only') {
+    if (hourly && series.coverage === 'last24') {
+      const miss = h.length - series.filled;
+      srcHint = `Последние 24 часа — с ${esc(h[0].day.slice(11))} вчера до текущего часа, по одной точке на час (последний опрос в этом часе).`
+        + (miss ? ` <b style="color:var(--warn)">Нет опросов в ${miss} из ${h.length} часов</b> — в эти часы сборщик не получал данные BTech${series.filled <= 2 ? ' (похоже, нет входа в BTech — войдите в Модуле данных)' : ''}; там линия прерывается.` : '');
+    } else if (hourly && series.coverage === 'eod_only') {
       srcHint = `<b style="color:var(--warn)">${ruDay(chartHourDay)}: почасовых опросов нет.</b> В этот день коллектор ATM не опрашивал — BTech отдал только остаток на конец суток (как на графике «По дням»). Настоящие часы появятся, когда сборщик работает (вход BTech в Модуле данных).`;
     } else if (hourly && series.coverage === 'empty') {
       srcHint = `На ${ruDay(chartHourDay)} нет ни опросов, ни суточного остатка BTech.`;
@@ -438,14 +594,14 @@
     } else if (series.source === 'snapshots') {
       srcHint = 'По снимкам в нашей базе (полная история BTech ещё не загружена).';
     } else {
-      srcHint = 'На конец дня, по данным BTech. Спады — уход из кассет, резкий рост — загрузка. Точка — день инкассации.';
+      srcHint = 'Синяя линия — остаток на конец дня по BTech, точка — инкассация. Дальше — прогноз XGBoost от текущего остатка: зелёный, пока денег больше минимального запаса, красный — когда меньше.';
     }
     const dayOptions = hourDays.map((x) => {
       const tag = polls.has(x) ? 'почасово' : 'только сутки';
       return `<option value="${x}" ${x === chartHourDay ? 'selected' : ''}>${ruDay(x)} · ${tag}</option>`;
-    }).join('');
-    const dayPicker = hourly ? `<label class="hint" style="display:inline-flex;align-items:center;gap:8px">День
-      <select id="chart-hour-day" class="day-pick" ${hourDays.length ? '' : 'disabled'}>${dayOptions || '<option>нет данных</option>'}</select>
+    }).reverse().join('');
+    const dayPicker = hourly ? `<label class="hint" style="display:inline-flex;align-items:center;gap:8px">Период
+      <select id="chart-hour-day" class="day-pick"><option value="last24" ${chartHourDay === 'last24' ? 'selected' : ''}>Последние 24 часа</option>${dayOptions}</select>
     </label>` : '';
     const rows = [...h].reverse().map((r) => {
       const sn = r.withdrawn == null ? '—' : money(r.withdrawn) + (r.withdrawn_gap ? ' (с пропуском)' : '');
@@ -455,25 +611,27 @@
       return `<tr><td>${when}${r.load ? ' <span class="badge ok">инкассация</span>' : ''}${r.eod_only ? ' <span class="badge warn">сутки</span>' : ''}</td><td class="r">${money(r.balance)}</td><td class="r">${sn}</td><td class="r">${cli}</td><td class="r">${rej}</td></tr>`;
     }).join('');
     const emptyHour = hourly && h.length < 1;
-    const hideWithdrawnChart = hourly && series.coverage === 'eod_only';
+    const hideWithdrawnChart = hourly && (series.coverage === 'eod_only' || !h.some((r) => r.withdrawn != null));
     return `<section class="card" id="history-charts">
-      <div class="title-row" style="margin-bottom:10px">
-        <h2 style="margin:0">Остаток в банкомате</h2>
+      <div class="head-row">
+        ${head('line-chart', 'Остаток в банкомате')}
         <span class="spacer"></span>
         ${dayPicker}
         <div class="seg" id="chart-mode">
-          <button type="button" data-mode="day" class="${hourly ? '' : 'on'}">По дням</button>
-          <button type="button" data-mode="hour" class="${hourly ? 'on' : ''}">По часам</button>
+          <button type="button" data-mode="day30" class="${chartMode === 'day30' ? 'on' : ''}">${icon('calendar-days')} Месяц</button>
+          <button type="button" data-mode="day" class="${chartMode === 'day' ? 'on' : ''}">${icon('calendar-range')} 3 месяца</button>
+          <button type="button" data-mode="hour" class="${hourly ? 'on' : ''}">${icon('clock')} По часам</button>
         </div>
       </div>
       <p class="hint" style="margin-bottom:8px">${srcHint}</p>
+      ${!hourly && d.forecast ? `<div class="legend"><span><i style="background:var(--primary)"></i>Факт</span><span><i style="background:var(--fc-good)"></i>Прогноз · денег хватает</span><span><i style="background:var(--fc-bad)"></i>Прогноз · ниже запаса</span><span><i class="dash"></i>Минимальный запас ${mln(d.forecast.low_level)}</span></div>` : ''}
       ${emptyHour ? '<p class="hint">На этот день данных нет — выберите другой день.</p>' : `
       <div class="line-chart" id="chart-balance"></div>
-      ${hideWithdrawnChart ? '' : `
-      <h2 style="margin-top:14px">Снятия ${hourly ? 'по часам' : 'по дням'}</h2>
-      <p class="hint" style="margin-bottom:8px">«Снято» = падение остатка к предыдущей точке${hourly ? '' : ' (не путать с выдачей клиенту). Рядом — BTech: выдано клиенту и отбраковано'}.${gapNote}</p>
+      ${hideWithdrawnChart || !hourly ? '' : `
+      <h3 style="margin-top:16px">Снятия по часам</h3>
+      <p class="hint" style="margin-bottom:8px">«Снято» = падение остатка к предыдущей точке.${gapNote}</p>
       <div class="line-chart" id="chart-withdrawn"></div>`}
-      <details style="margin-top:10px"><summary>Таблица</summary>
+      <details style="margin-top:10px"><summary>Таблица значений</summary>
         <div class="scroll" style="max-height:320px;margin-top:8px"><table><thead><tr><th>${hourly ? 'Время' : 'Дата'}</th><th class="r">Остаток</th><th class="r">Снято из кассет</th><th class="r">Клиенту</th><th class="r">Отбраковано</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Нет данных</td></tr>'}</tbody></table></div>
       </details>`}
     </section>`;
@@ -484,18 +642,50 @@
     const W = Math.max(320, host.clientWidth), H = 222;
     const M = { top: 26, right: 70, bottom: 24, left: 62 };
     const iw = W - M.left - M.right, ih = H - M.top - M.bottom;
-    const max = Math.max(1, ...data.map((r) => r[key] || 0));
+    const fkey = opts.fkey, low = opts.low;
+    const max = Math.max(1, ...data.map((r) => Math.max(r[key] || 0, fkey ? (r[fkey] || 0) : 0)), low || 0);
     const step = Math.pow(10, Math.floor(Math.log10(max)));
     const nice = [1, 2, 2.5, 5, 10].map((k) => k * step).find((v) => v >= max) || max;
     const x = (i) => M.left + (data.length > 1 ? i * iw / (data.length - 1) : 0);
     const y = (v) => M.top + ih - (v / nice) * ih;
-    let path = '', pen = false;
-    data.forEach((r, i) => {
-      const v = r[key];
-      if (v === null || v === undefined) { pen = false; return; }
-      path += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
-      pen = true;
-    });
+    const trace = (k) => {
+      let out = '', pen = false;
+      data.forEach((r, i) => {
+        const v = r[k];
+        if (v === null || v === undefined) { pen = false; return; }
+        out += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+        pen = true;
+      });
+      return out;
+    };
+    const path = trace(key);
+    // Прогноз: одна линия, цвет меняется на пороге минимального запаса (выше — зелёный, ниже — красный).
+    let fc = '';
+    if (fkey) {
+      const idx = data.map((r, i) => (r[fkey] != null ? i : -1)).filter((i) => i >= 0);
+      if (idx.length > 1) {
+        const fpath = trace(fkey);
+        const i0 = idx[0], i1 = idx[idx.length - 1];
+        const yl = low != null ? y(low) : M.top + ih;
+        const off = Math.min(1, Math.max(0, (yl - M.top) / ih)).toFixed(4);
+        const area = `${fpath}L${x(i1).toFixed(1)} ${(M.top + ih).toFixed(1)}L${x(i0).toFixed(1)} ${(M.top + ih).toFixed(1)}Z`;
+        fc = `<defs>
+            <linearGradient id="fc-line" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${M.top}" y2="${M.top + ih}">
+              <stop offset="${off}" stop-color="var(--fc-good)"/><stop offset="${off}" stop-color="var(--fc-bad)"/></linearGradient>
+            <linearGradient id="fc-area" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${M.top}" y2="${M.top + ih}">
+              <stop offset="0" stop-color="var(--fc-good)" stop-opacity=".22"/><stop offset="${off}" stop-color="var(--fc-good)" stop-opacity=".08"/>
+              <stop offset="${off}" stop-color="var(--fc-bad)" stop-opacity=".14"/><stop offset="1" stop-color="var(--fc-bad)" stop-opacity=".22"/></linearGradient>
+          </defs>
+          <rect x="${x(i0).toFixed(1)}" y="${M.top}" width="${(x(i1) - x(i0)).toFixed(1)}" height="${ih}" fill="#f8fafc"/>
+          <line x1="${x(i0).toFixed(1)}" x2="${x(i0).toFixed(1)}" y1="${M.top - 8}" y2="${M.top + ih}" stroke="#94a3b8" stroke-dasharray="2 3"/>
+          <text x="${(x(i0) + 4).toFixed(1)}" y="${M.top - 10}">сейчас → прогноз</text>
+          ${low != null ? `<line x1="${M.left}" x2="${W - M.right}" y1="${yl.toFixed(1)}" y2="${yl.toFixed(1)}" stroke="var(--fc-bad)" stroke-width="1.2" stroke-dasharray="5 4" opacity=".8"/>` : ''}
+          <path d="${area}" fill="url(#fc-area)"/>
+          <path d="${fpath}" fill="none" stroke="url(#fc-line)" stroke-width="2.6" stroke-dasharray="7 3" stroke-linejoin="round" stroke-linecap="round"/>
+          ${idx.slice(1).map((i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(data[i][fkey]).toFixed(1)}" r="3.2" fill="${data[i][fkey] < low ? 'var(--fc-bad)' : 'var(--fc-good)'}" stroke="#fff" stroke-width="1.5"/>`).join('')}
+          <text class="direct" x="${(x(i1) + 8).toFixed(1)}" y="${(y(data[i1][fkey]) + 4).toFixed(1)}" style="fill:${data[i1][fkey] < low ? 'var(--fc-bad)' : 'var(--fc-good)'}">${mln(data[i1][fkey])}</text>`;
+      }
+    }
     const grid = [0, .25, .5, .75, 1].map((t) => {
       const v = nice * t, yy = y(v).toFixed(1);
       return `<line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}" stroke="${t ? 'var(--grid)' : 'var(--border-strong)'}"/><text x="${M.left - 8}" y="${+yy + 4}" text-anchor="end">${(v / 1e6).toLocaleString('ru-RU')}</text>`;
@@ -503,14 +693,15 @@
     const hourly = !!opts.hourly;
     const every = Math.max(1, Math.ceil(data.length / Math.max(3, Math.floor(iw / (hourly ? 90 : 70)))));
     const xs = data.map((r, i) => (i % every === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(axisLabel(r.day, hourly))}</text>` : '')).join('');
-    const dots = opts.dots ? data.map((r, i) => (r.load && r[key] != null ? `<circle cx="${x(i).toFixed(1)}" cy="${y(r[key]).toFixed(1)}" r="4" fill="var(--primary)" stroke="#fff" stroke-width="2"/>` : '')).join('') : '';
+    const dots = opts.allDots ? data.map((r, i) => (r[key] != null ? `<circle cx="${x(i).toFixed(1)}" cy="${y(r[key]).toFixed(1)}" r="3.5" fill="var(--primary)" stroke="#fff" stroke-width="1.5"/>` : '')).join('')
+      : opts.dots ? data.map((r, i) => (r.load && r[key] != null ? `<circle cx="${x(i).toFixed(1)}" cy="${y(r[key]).toFixed(1)}" r="4" fill="var(--primary)" stroke="#fff" stroke-width="2"/>` : '')).join('') : '';
     let lastI = data.length - 1;
     while (lastI > 0 && data[lastI][key] == null) lastI--;
     const lastV = data[lastI][key];
-    const direct = lastV == null ? '' : `<text class="direct" x="${(x(lastI) + 8).toFixed(1)}" y="${(y(lastV) + 4).toFixed(1)}">${mln(lastV)}</text>`;
+    const direct = lastV == null || (fkey && data[lastI][fkey] != null && lastI < data.length - 1) ? '' : `<text class="direct" x="${(x(lastI) + 8).toFixed(1)}" y="${(y(lastV) + 4).toFixed(1)}">${mln(lastV)}</text>`;
     host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opts.title)}">
-      <text x="${M.left - 8}" y="10" text-anchor="end">млн</text>${grid}${xs}
-      <path d="${path}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${direct}
+      <text x="${M.left - 8}" y="10" text-anchor="end">млн</text>${grid}${fc}${xs}
+      <path d="${path}" fill="none" stroke="var(--primary)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${direct}
       <line class="cross" x1="0" x2="0" y1="${M.top}" y2="${M.top + ih}" stroke="var(--muted)" stroke-dasharray="3 3" visibility="hidden"/>
       <circle class="focus" r="4" fill="var(--primary)" stroke="#fff" stroke-width="2" visibility="hidden"/>
     </svg>`;
@@ -523,13 +714,21 @@
       const i = Math.max(0, Math.min(data.length - 1, Math.round((px - M.left) * (data.length - 1) / iw)));
       const r = data[i], xx = x(i).toFixed(1);
       cross.setAttribute('x1', xx); cross.setAttribute('x2', xx); cross.setAttribute('visibility', 'visible');
-      if (r[key] != null) { focus.setAttribute('cx', xx); focus.setAttribute('cy', y(r[key]).toFixed(1)); focus.setAttribute('visibility', 'visible'); }
+      const fv = r.forecast && fkey ? r[fkey] : r[key];
+      if (fv != null) { focus.setAttribute('cx', xx); focus.setAttribute('cy', y(fv).toFixed(1)); focus.setAttribute('visibility', 'visible'); }
       else focus.setAttribute('visibility', 'hidden');
+      if (r.forecast) {
+        tip.innerHTML = `<b>${ruDay(r.day)} · прогноз XGBoost</b><br>Снимут за день: ${money(Math.round(r.fwithdrawal || 0))}<br>Остаток к концу дня: <b style="color:${r[fkey] < low ? '#fca5a5' : '#86efac'}">${money(Math.round(r[fkey]))}</b>`;
+        tip.style.display = 'block';
+        tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
+        tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+        return;
+      }
       const notes = Object.entries(r.notes || {}).sort((a, b) => b[0] - a[0]).map(([n, c]) => `${num(n)}: ${num(c)} шт.`).join('<br>');
       const sn = r.withdrawn == null ? 'нет данных' : money(r.withdrawn) + (r.withdrawn_gap ? ' (с пропуском)' : '');
       const cli = r.presented == null ? 'нет данных' : money(r.presented);
       const rej = r.rejected == null ? 'нет данных' : money(r.rejected);
-      tip.innerHTML = `<b>${tipWhen(r.day, hourly)}</b>${r.load ? ' · инкассация' : ''}<br>Остаток: ${money(r.balance)}<br>Снято из кассет: ${sn}${hourly ? '' : `<br>Клиенту: ${cli}<br>Отбраковано: ${rej}`}${notes ? '<br><span style="opacity:.75">В кассетах:</span><br>' + notes : ''}`;
+      tip.innerHTML = `<b>${tipWhen(r.day, hourly)}</b>${r.load ? ' · инкассация' : ''}<br>Остаток: ${r.hour_bucket && r.balance == null ? 'в этот час опроса не было' : money(r.balance)}${r.hour_bucket && r.polled ? `<br><span style="opacity:.75">опрос в ${esc(r.polled.slice(11))}</span>` : ''}${r.now_point ? `<br>Сейчас: ${money(r[fkey])}` : ''}<br>Снято из кассет: ${sn}${hourly ? '' : `<br>Клиенту: ${cli}<br>Отбраковано: ${rej}`}${notes ? '<br><span style="opacity:.75">В кассетах:</span><br>' + notes : ''}`;
       tip.style.display = 'block';
       tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
       tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
@@ -539,6 +738,84 @@
     svg.addEventListener('pointerleave', hide);
   }
 
+  // Факт + прогноз на одной оси: последняя точка факта начинает прогноз с текущего остатка.
+  function withForecast(rows, f) {
+    if (!f || !f.days || !f.days.length || !rows.length) return rows;
+    const out = rows.map((r) => ({ ...r }));
+    const last = out[out.length - 1];
+    last.fbalance = f.balance_now;
+    last.now_point = true;
+    const lastDay = String(last.day).slice(0, 10);
+    f.days.filter((x) => x.day > lastDay).forEach((x) => out.push({
+      day: x.day, balance: null, fbalance: x.balance_end, fwithdrawal: x.withdrawal, forecast: true, notes: {},
+    }));
+    return out;
+  }
+
+  // Оборот за 3 месяца: столбцы по дням + средняя за 7 дней.
+  function renderTurnover(d) {
+    const t = d.turnover_daily || [];
+    if (!t.length) return `<section class="card">${head('bar-chart-3', 'Оборот за 3 месяца', 'amber')}<p class="hint">BTech ещё не отдал оборот этого банкомата.</p></section>`;
+    const total = t.reduce((a, r) => a + (r.dispensed || 0), 0);
+    const active = t.filter((r) => r.dispensed > 0);
+    const peak = t.reduce((p, r) => ((r.dispensed || 0) > (p.dispensed || 0) ? r : p), t[0]);
+    const cashIn = t.reduce((a, r) => a + (r.cash_in || 0), 0);
+    const half = Math.floor(t.length / 2);
+    const avg = (xs) => xs.reduce((a, r) => a + (r.dispensed || 0), 0) / Math.max(1, xs.length);
+    const trend = half ? Math.round(100 * (avg(t.slice(half)) / Math.max(1, avg(t.slice(0, half))) - 1)) : 0;
+    return `<section class="card" id="turnover-card">
+      <div class="head-row">${head('bar-chart-3', 'Оборот за 3 месяца', 'amber')}<span class="spacer"></span>
+        <span class="hint">${ruDay(t[0].day)} — ${ruDay(t[t.length - 1].day)} · данные BTech</span></div>
+      <div class="mini-kpis">
+        <div class="mini"><div class="v">${mln(total)}</div><div class="l">Выдано из кассет всего</div></div>
+        <div class="mini"><div class="v">${mln(avg(active))}</div><div class="l">В среднем за рабочий день</div></div>
+        <div class="mini"><div class="v">${mln(peak.dispensed || 0)}</div><div class="l">Пик · ${ruDay(peak.day)}</div></div>
+        <div class="mini"><div class="v" style="color:${trend >= 0 ? 'var(--good)' : 'var(--bad)'}">${trend >= 0 ? '+' : ''}${trend}%</div><div class="l">Вторая половина периода к первой</div></div>
+        ${cashIn > 0 ? `<div class="mini"><div class="v">${mln(cashIn)}</div><div class="l">Принято (cash-in)</div></div>` : ''}
+      </div>
+      <div class="legend"><span><i style="background:#f59e0b"></i>Выдано за день</span><span><i style="background:#0f172a"></i>Средняя за 7 дней</span></div>
+      <div class="line-chart" id="chart-turnover"></div>
+    </section>`;
+  }
+
+  function drawTurnover(d) {
+    const host = document.getElementById('chart-turnover');
+    const t = d.turnover_daily || [];
+    if (!host || !t.length) return;
+    const W = Math.max(320, host.clientWidth), H = 200;
+    const M = { top: 14, right: 16, bottom: 24, left: 52 };
+    const iw = W - M.left - M.right, ih = H - M.top - M.bottom;
+    const max = Math.max(1, ...t.map((r) => r.dispensed || 0));
+    const step = Math.pow(10, Math.floor(Math.log10(max)));
+    const nice = [1, 2, 2.5, 5, 10].map((k) => k * step).find((v) => v >= max) || max;
+    const bw = iw / t.length;
+    const y = (v) => M.top + ih - (v / nice) * ih;
+    const ma = t.map((_, i) => { const w = t.slice(Math.max(0, i - 6), i + 1); return w.reduce((a, r) => a + (r.dispensed || 0), 0) / w.length; });
+    const grid = [0, .25, .5, .75, 1].map((k) => { const yy = y(nice * k).toFixed(1); return `<line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}" stroke="${k ? 'var(--grid)' : 'var(--border-strong)'}"/><text x="${M.left - 8}" y="${+yy + 4}" text-anchor="end">${(nice * k / 1e6).toLocaleString('ru-RU')}</text>`; }).join('');
+    const bars = t.map((r, i) => { const v = r.dispensed || 0, h = Math.max(v > 0 ? 1.5 : 0, (v / nice) * ih);
+      const wd = new Date(r.day + 'T00:00:00').getDay(); const weekend = wd === 0 || wd === 6;
+      return `<rect x="${(M.left + i * bw + bw * .12).toFixed(1)}" y="${(M.top + ih - h).toFixed(1)}" width="${Math.max(1, bw * .76).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw * .3).toFixed(1)}" fill="${weekend ? '#fcd34d' : '#f59e0b'}"/>`; }).join('');
+    const line = ma.map((v, i) => `${i ? 'L' : 'M'}${(M.left + i * bw + bw / 2).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+    const every = Math.max(1, Math.ceil(t.length / Math.max(3, Math.floor(iw / 70))));
+    const xs = t.map((r, i) => (i % every === 0 ? `<text x="${(M.left + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${axisLabel(r.day)}</text>` : '')).join('');
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Оборот за 3 месяца">${grid}${bars}
+      <path d="${line}" fill="none" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" opacity=".8"/>${xs}
+      <rect class="hl" y="${M.top}" height="${ih}" fill="rgba(29,78,216,.08)" visibility="hidden"/></svg>`;
+    const svg = host.querySelector('svg'), hl = svg.querySelector('.hl'), tip = document.getElementById('tip');
+    svg.addEventListener('pointermove', (e) => {
+      const rect = svg.getBoundingClientRect();
+      const i = Math.max(0, Math.min(t.length - 1, Math.floor(((e.clientX - rect.left) * (W / rect.width) - M.left) / bw)));
+      const r = t[i];
+      hl.setAttribute('x', (M.left + i * bw).toFixed(1)); hl.setAttribute('width', bw.toFixed(1)); hl.setAttribute('visibility', 'visible');
+      const wd = new Date(r.day + 'T00:00:00').toLocaleDateString('ru-RU', { weekday: 'short' });
+      tip.innerHTML = `<b>${ruDay(r.day)}, ${wd}</b><br>Выдано из кассет: ${money(r.dispensed)}<br>Получено клиентами: ${money(r.presented)}${r.cash_in ? '<br>Принято: ' + money(r.cash_in) : ''}<br><span style="opacity:.75">Средняя за 7 дн.: ${mln(ma[i])}</span>`;
+      tip.style.display = 'block';
+      tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
+      tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+    });
+    svg.addEventListener('pointerleave', () => { tip.style.display = 'none'; hl.setAttribute('visibility', 'hidden'); });
+  }
+
   function drawHistory(d) {
     const balance = document.getElementById('chart-balance');
     const withdrawn = document.getElementById('chart-withdrawn');
@@ -546,7 +823,10 @@
     const series = chartSeries(d);
     const rows = series.rows;
     const hourly = series.mode === 'hour';
-    drawLine(balance, rows, 'balance', { title: hourly ? 'Остаток по опросам' : 'Остаток по дням', dots: !hourly, hourly });
+    const f = d.forecast;
+    const data = !hourly && f ? withForecast(rows, f) : rows;
+    drawLine(balance, data, 'balance', { title: hourly ? 'Остаток по опросам' : 'Остаток по дням и прогноз', dots: !hourly, allDots: hourly && chartHourDay === 'last24', hourly,
+      fkey: !hourly && f ? 'fbalance' : null, low: f ? f.low_level : null });
     if (withdrawn) drawLine(withdrawn, rows, 'withdrawn', { title: hourly ? 'Снятия по опросам' : 'Снятия по дням', dots: false, hourly });
   }
 
@@ -563,7 +843,7 @@
       return `<div class="col" data-id="${c.id}">${peak}<div class="bar ${has ? '' : 'none'} ${c.finished_at ? '' : 'open'}" style="${has ? `height:${h}%` : ''}"></div></div>`;
     }).join('');
     const xs = cycles.map((c, i) => `<span>${i % step === 0 ? dshort(c.started_at) : ''}</span>`).join('');
-    return `<section class="card"><h2>Набрано по циклам инкассации</h2>
+    return `<section class="card"><h3 style="margin-top:0">Набрано по циклам</h3>
       <p class="hint" style="margin-bottom:10px">Каждый столбец — один цикл по дате начала. Светлый столбец — цикл ещё идёт, серая черта — BTech не отдал суммы. Циклы разной длины, сумма в день в подсказке.</p>
       <div id="chart">${cols}</div><div id="chart-x">${xs}</div></section>`;
   }
@@ -600,7 +880,7 @@
       <td>${c.id}</td><td>${dt(c.started_at)}</td><td>${c.finished_at ? dt(c.finished_at) : '<span class="badge ok">идёт</span>'}</td>
       <td class="r">${days(c).toFixed(1)}</td><td class="r">${money(c.loaded_uzs)}</td><td class="r">${money(c.unloaded_uzs)}</td><td class="r">${money(c.accepted_uzs)}</td>
       <td class="r">${money(c.dispensed_uzs)}</td><td class="r">${money(c.presented_uzs)}</td><td class="r">${money(c.rejected_uzs)}</td><td class="r">${num(c.retracted_total)}</td></tr>`).join('');
-    return `<section class="card"><h2>Инкассации</h2>
+    return `<section class="card">
       <p class="hint" style="margin-bottom:10px">В базе циклов: ${num(d.encashments.length)}.${total}${synced} Нажми на строку, чтобы открыть номиналы, кассеты и действия инкассатора.</p>
       <div class="scroll"><table id="cycles"><thead><tr><th>#</th><th>Начало</th><th>Окончание</th><th class="r">Дней</th><th class="r">Загружено</th><th class="r">Выгружено</th><th class="r">Внесено</th><th class="r">Набрано</th><th class="r">Выдано</th><th class="r">Отбраковано</th><th class="r">Захвачено</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="11">Циклов нет</td></tr>'}</tbody></table></div></section>`;
@@ -609,18 +889,23 @@
   const KIND = { agent: 'Агент', service: 'Обслуживание', cash: 'Наличие денег' };
   const kindLabel = (k) => KIND[k] || k.replace('cassette:', 'Кассета ').replace('device:', 'Устройство: ');
 
-  function renderHistory(d) {
+  function renderEvents(d) {
     const ev = d.events.map((e) => `<tr><td>${dt(e.at)}</td><td>${esc(kindLabel(e.kind))}</td><td>${val(e.old_value)} → ${val(e.new_value)}</td></tr>`).join('');
+    return `<p class="hint" style="margin-bottom:8px">По снимкам в нашей базе.</p>
+      <div class="scroll" style="max-height:380px"><table><thead><tr><th>Когда</th><th>Что</th><th>Изменение</th></tr></thead><tbody>${ev || '<tr><td colspan="3">Изменений нет</td></tr>'}</tbody></table></div>`;
+  }
+
+  function renderDaily(d) {
     const daily = d.daily.map((r) => `<tr><td>${ruDay(r.day)}</td><td class="r">${money(r.withdrawn)}</td><td class="r">${money(r.min_available)}</td><td class="r">${Number(r.covered_hours).toFixed(1)}</td><td class="r">${Number(r.cashout_hours).toFixed(1)}</td><td class="r">${Number(r.offline_hours).toFixed(1)}</td></tr>`).join('');
+    return `<p class="hint" style="margin-bottom:8px">По снимкам в нашей базе, поэтому дни с малым числом часов неполные.</p>
+      <div class="scroll" style="max-height:380px"><table><thead><tr><th>Дата</th><th class="r">Снятия</th><th class="r">Мин. доступно</th><th class="r">Часов данных</th><th class="r">Без денег, ч</th><th class="r">Офлайн, ч</th></tr></thead><tbody>${daily || '<tr><td colspan="6">Нет данных</td></tr>'}</tbody></table></div>`;
+  }
+
+  function renderRec(d) {
     const rec = d.recommendation;
-    const reasons = rec && Array.isArray(rec.reasons) ? rec.reasons.map((x) => esc(typeof x === 'string' ? x : JSON.stringify(x))).join('; ') : '';
-    return `<div class="cols">
-      <section class="card"><h2>Изменения состояния</h2><p class="hint" style="margin-bottom:8px">По снимкам в нашей базе.</p>
-        <div class="scroll" style="max-height:340px"><table><thead><tr><th>Когда</th><th>Что</th><th>Изменение</th></tr></thead><tbody>${ev || '<tr><td colspan="3">Изменений нет</td></tr>'}</tbody></table></div></section>
-      <section class="card"><h2>Суточные итоги</h2><p class="hint" style="margin-bottom:8px">По снимкам в нашей базе, поэтому дни с малым числом часов неполные.</p>
-        <div class="scroll" style="max-height:340px"><table><thead><tr><th>Дата</th><th class="r">Снятия</th><th class="r">Мин. доступно</th><th class="r">Часов данных</th><th class="r">Без денег, ч</th><th class="r">Офлайн, ч</th></tr></thead><tbody>${daily || '<tr><td colspan="6">Нет данных</td></tr>'}</tbody></table></div></section>
-    </div>
-    <section class="card"><h2>Рекомендация системы</h2>${rec ? dl([
+    if (!rec) return '<p class="hint">Рекомендации нет</p>';
+    const reasons = Array.isArray(rec.reasons) ? rec.reasons.map((x) => esc(typeof x === 'string' ? x : JSON.stringify(x))).join('; ') : '';
+    return `<div class="field-group" style="max-width:640px">${dl([
       ['Срочность', `${esc(rec.score)} из 10`],
       ['Крайний срок', dt(rec.due_at)],
       ['Загрузить до', money(rec.load_uzs)],
@@ -628,14 +913,27 @@
       ['На сколько дней', rec.cycle_days == null ? '—' : Number(rec.cycle_days).toFixed(1)],
       ['Статус', val(rec.status)],
       ['Причины', reasons || '—'],
-    ]) : '<p class="hint">Рекомендации нет</p>'}</section>`;
+    ])}</div>`;
   }
 
   function renderRaw(d) {
-    return `<section class="card">
-      <h2>Что пока не собирается</h2>
-      <p class="hint">Транзакции, IP, уровень бумаги, захваченные карты, CPU, память, диск, доступность и история статусов из BTech пока не загружаются в базу.</p>
-      <details style="margin-top:12px"><summary>Все поля последнего снимка BTech</summary><pre id="raw"></pre></details>
+    return `<p class="hint">Транзакции, IP, уровень бумаги, захваченные карты, CPU, память, диск, доступность и история статусов из BTech пока не загружаются в базу.</p>
+      <details style="margin-top:12px" open><summary>Все поля последнего снимка BTech</summary><pre id="raw"></pre></details>`;
+  }
+
+  // Всё второстепенное — в одной карточке с вкладками, чтобы страница не расползалась.
+  function renderMore(d) {
+    const tabs = [
+      ['cycles', 'truck', `Инкассации · ${d.encashments.length}`, renderChart(d) + renderCycles(d)],
+      ['events', 'history', 'Изменения', renderEvents(d)],
+      ['daily', 'calendar-check', 'Суточные итоги', renderDaily(d)],
+      ['rec', 'lightbulb', 'Рекомендация', renderRec(d)],
+      ['info', 'id-card', 'Паспорт', renderInfo(d)],
+      ['raw', 'braces', 'Сырые данные', renderRaw(d)],
+    ];
+    return `<section class="card" id="more">
+      <div class="tabs" role="tablist">${tabs.map(([k, ic, t], i) => `<button type="button" role="tab" data-pane="${k}" class="${i ? '' : 'on'}">${icon(ic)} ${esc(t)}</button>`).join('')}</div>
+      ${tabs.map(([k, , , html], i) => `<div class="pane ${i ? '' : 'on'}" data-pane="${k}">${html}</div>`).join('')}
     </section>`;
   }
 
@@ -682,6 +980,7 @@
   }
 
   async function init() {
+    paintIcons();
     document.getElementById('back').addEventListener('click', (e) => {
       if (history.length > 1 && document.referrer.startsWith(location.origin)) { e.preventDefault(); history.back(); }
     });
@@ -706,13 +1005,20 @@
       document.title = 'Банкомат ' + (d.atm.tid || d.atm.id);
       root.innerHTML = renderDuplicates(d) + renderHero(d)
         + renderHistoryCharts(d)
-        + `<div class="overview">
-            <div class="stack">${renderLocation(d)}${renderInfo(d)}</div>
-            <div class="stack">${renderCash(d)}${renderDevices(d)}</div>
-          </div>`
-        + renderHistory(d) + renderChart(d) + renderCycles(d) + renderRaw(d);
+        + renderTurnover(d)
+        + `<div class="trio">${renderCash(d)}${renderDevices(d)}${renderLocation(d)}</div>`
+        + renderMore(d);
       wire(d);
       drawHistory(d);
+      drawTurnover(d);
+      paintIcons();
+      document.getElementById('reload').addEventListener('click', () => location.reload());
+      const more = document.getElementById('more');
+      more.querySelector('.tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-pane]');
+        if (!btn) return;
+        more.querySelectorAll('[data-pane]').forEach((el) => el.classList.toggle('on', el.dataset.pane === btn.dataset.pane));
+      });
       const refreshCharts = () => {
         const host = document.getElementById('history-charts');
         if (!host) return;
@@ -720,6 +1026,7 @@
         wrap.innerHTML = renderHistoryCharts(d);
         host.replaceWith(wrap.firstElementChild);
         drawHistory(d);
+        paintIcons();
         bindChartControls();
       };
       const bindChartControls = () => {
@@ -744,7 +1051,7 @@
       };
       bindChartControls();
       let resizeTimer;
-      addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => drawHistory(d), 150); });
+      addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawHistory(d); drawTurnover(d); }, 150); });
     } catch (e) {
       root.innerHTML = `<div id="error">${esc(e.message)}</div>`;
     }

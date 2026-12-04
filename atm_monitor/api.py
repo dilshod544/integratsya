@@ -168,6 +168,51 @@ def atm_ids_by_terminal(terminal: str) -> list:
     return [r["id"] for r in rows]
 
 
+def _card_forecast(conn, atm_id: int, snapshot) -> "dict | None":
+    """Прогноз XGBoost для карточки: снятия по дням и остаток от текущего (а не на момент
+    обучения) — после инкассации прогноз остатка сразу пересчитывается от новой суммы."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from .forecast import project_balance
+    from .history import capacity_by_atm
+
+    run = conn.execute(
+        "SELECT id, model, finished_at FROM forecast_runs WHERE status = 'success' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if not run or not snapshot:
+        return None
+    summary = conn.execute(
+        "SELECT method, history_days FROM atm_forecast_summary WHERE run_id = %s AND atm_id = %s", (run["id"], atm_id)
+    ).fetchone()
+    if not summary:
+        return None
+    now = datetime.now(timezone.utc).astimezone(ZoneInfo(settings.TIMEZONE))
+    days = conn.execute(
+        """SELECT forecast_date, withdrawal_uzs FROM atm_forecasts
+           WHERE run_id = %s AND atm_id = %s AND forecast_date >= %s ORDER BY forecast_date""",
+        (run["id"], atm_id, now.date()),
+    ).fetchall()
+    balance = snapshot.get("cdm_available_uzs")
+    if balance is None:
+        balance = snapshot.get("cdm_total_uzs")
+    if not days or balance is None:
+        return None
+    capacity = capacity_by_atm(conn, float(settings.DEFAULT_CAPACITY)).get(atm_id, float(settings.DEFAULT_CAPACITY))
+    low = settings.LOW_CASH_PCT * capacity
+    daily = [float(d["withdrawal_uzs"] or 0) for d in days]
+    proj = project_balance(float(balance), daily, now, now.date(), low, capacity)
+    return {
+        "method": summary["method"], "model": run["model"], "trained_at": run["finished_at"],
+        "history_days": summary["history_days"], "balance_now": float(balance), "now": now.isoformat(),
+        "low_level": low, "capacity": capacity,
+        "cashout_at": proj["cashout_at"], "low_cash_at": proj["low_cash_at"],
+        "withdrawal_24h": proj["withdrawal_24h"],
+        "days": [{"day": str(d["forecast_date"])[:10], "withdrawal": w, "balance_end": b}
+                 for d, w, b in zip(days, daily, proj["balance_ends"])],
+    }
+
+
 def atm_card_data(atm_id: int) -> "dict | None":
     """Всё, что есть в базе по банкомату."""
     with connect() as conn:
@@ -302,6 +347,16 @@ def atm_card_data(atm_id: int) -> "dict | None":
             "events": rows("SELECT at, kind, old_value, new_value FROM atm_state_events WHERE atm_id = %s ORDER BY at DESC, id DESC LIMIT 200"),
             "daily": rows("SELECT * FROM atm_daily WHERE atm_id = %s ORDER BY day DESC LIMIT 92"),
             "recommendation": one("SELECT * FROM recommendations WHERE atm_id = %s ORDER BY created_at DESC, id DESC LIMIT 1"),
+            "forecast": _card_forecast(conn, atm_id, snapshot),
+            "turnover_daily": rows(
+                """SELECT day::text AS day,
+                          SUM(dispensed_count::float8 * nominal) AS dispensed,
+                          SUM(presented_count::float8 * nominal) AS presented,
+                          SUM(cash_in_count::float8 * nominal) AS cash_in
+                     FROM btech_turnover_daily
+                    WHERE atm_id = %s AND currency = 'UZS' AND day >= current_date - 92
+                    GROUP BY day ORDER BY day"""
+            ),
         }
 
 

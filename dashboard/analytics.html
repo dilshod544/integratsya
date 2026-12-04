@@ -423,7 +423,6 @@
     <nav class="section-tabs">
       <button class="section-tab active" data-tab="status" onclick="switchTab('status')"><i data-lucide="activity" class="icon-inline"></i> Состояние сети</button>
       <button class="section-tab" data-tab="forecast" onclick="switchTab('forecast')"><i data-lucide="brain-circuit" class="icon-inline"></i> Прогноз снятий</button>
-      <button class="section-tab" data-tab="withdrawals" onclick="switchTab('withdrawals')"><i data-lucide="banknote" class="icon-inline"></i> Снятия по дням</button>
       <button class="section-tab" data-tab="kassa" onclick="switchTab('kassa')"><i data-lucide="wallet" class="icon-inline"></i> Касса филиалов</button>
       <button class="section-tab" data-tab="vash" onclick="switchTab('vash')"><i data-lucide="arrow-left-right" class="icon-inline"></i> ВАШ</button>
       <button class="section-tab" data-tab="over400" onclick="switchTab('over400')"><i data-lucide="piggy-bank" class="icon-inline"></i> Свыше 400 млн</button>
@@ -537,7 +536,7 @@
       </div>
     </section>
 
-    <!-- ── Снятия по дням ── -->
+    <!-- ── Касса филиалов ── -->
     <section id="tab-kassa" class="tab-panel">
       <div id="cash-overview"></div>
       <div class="panel" style="margin-top:16px">
@@ -620,52 +619,6 @@
             </tr></thead>
             <tbody id="vash-points"></tbody>
           </table>
-        </div>
-      </div>
-    </section>
-
-    <section id="tab-withdrawals" class="tab-panel">
-      <div class="toolbar" style="margin-top:16px;border:1px solid var(--border);border-radius:16px;">
-        <span class="stat-label">Период</span>
-        <select id="wd-days" onchange="loadWithdrawals()">
-          <option value="7">7 дней</option>
-          <option value="30" selected>30 дней</option>
-          <option value="90">90 дней</option>
-        </select>
-        <span class="stat-label" style="margin-left:10px">Разбивка</span>
-        <select id="wd-by" onchange="renderWithdrawals()">
-          <option value="hour">По часам</option>
-          <option value="day">По дням</option>
-        </select>
-      </div>
-      <div class="stats-bar" id="wd-kpis"></div>
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head"><i data-lucide="chart-column" class="icon-inline"></i><h2 id="wd-title">Снято наличных по сети</h2></div>
-          <div class="chart" id="wd-chart"></div>
-          <div class="panel-body" style="padding-top:0">
-            <div id="wd-note"></div>
-            <div class="note">Считается по почасовым остаткам BTech: сумма падений остатка между соседними опросами. Загрузки и замена кассет не считаются снятием. Пропуски больше 3 ч (сервер или сборщик не работал) не учитываются. BTech отдельный список снятий не присылает — сумма ниже собрана из этих остатков.</div>
-            <div style="display:flex;align-items:center;gap:10px;margin:14px 0 8px">
-              <h3 style="margin:0;font-size:13px" id="wd-atms-title">По банкоматам</h3>
-              <input id="wd-q" placeholder="Банкомат, филиал, адрес…" oninput="renderWdAtms()" style="margin-left:auto;max-width:260px" />
-            </div>
-            <div class="table-wrap" style="max-height:420px;overflow:auto">
-              <table class="data">
-                <thead><tr><th>Банкомат</th><th class="num">Снято</th><th class="num">В час</th><th class="num">Загрузок</th></tr></thead>
-                <tbody id="wd-atms"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><i data-lucide="trending-up" class="icon-inline"></i><h2>Топ по снятиям</h2></div>
-          <div class="table-wrap">
-            <table class="data">
-              <thead><tr><th>Банкомат</th><th class="num">Снято</th><th class="num">В среднем в час</th><th class="num">Загрузок</th></tr></thead>
-              <tbody id="wd-top"></tbody>
-            </table>
-          </div>
         </div>
       </div>
     </section>
@@ -1193,7 +1146,6 @@
     function switchTab(tab) {
       document.querySelectorAll('.section-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
-      if (tab === 'withdrawals' && !wdData) loadWithdrawals();
       if (tab === 'kassa' && !ledgerData) loadLedger();
       if (tab === 'vash' && !vashOps) loadVashOps();
       if (tab === 'efficiency' && !efData) loadEfficiency();
@@ -2573,83 +2525,7 @@
       icons();
     }
 
-    // ── Снятия ──
-    let wdData = null;
-    async function loadWithdrawals() {
-      const days = document.getElementById('wd-days').value;
-      try {
-        wdData = await getJson(`/api/analytics/withdrawals?days=${days}`);
-      } catch (e) {
-        document.getElementById('wd-chart').innerHTML = `<div class="empty">Ошибка загрузки: ${esc(e.message)}</div>`;
-        return;
-      }
-      renderWithdrawals();
-      document.getElementById('wd-top').innerHTML = wdData.top_atms.map(a => `
-        <tr><td><div class="strong">${atmLink(a.tid, {id: a.atm_id, tid: a.tid})}</div><div class="sub">${esc([a.region, a.branch].filter(Boolean).join(' · ') || 'не сопоставлен')}</div></td>
-          <td class="num strong">${money(a.withdrawal)}</td><td class="num">${money(a.avg_per_hour ?? a.avg_per_day)}</td><td class="num">${a.refills}</td></tr>`).join('')
-        || '<tr><td colspan="4" class="empty">Нет данных</td></tr>';
-      icons();
-    }
-
     const hourLabel = h => new Date(h).toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-    const hourShort = h => new Date(h).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-
-    function renderWithdrawals() {
-      if (!wdData) return;
-      const d = wdData, days = d.days;
-      const byHour = document.getElementById('wd-by').value === 'hour';
-      const hourly = d.hourly || [];
-      // сколько часов реально покрыто опросами (медиана по банкоматам в каждом часе)
-      const covered = hourly.reduce((s, h) => s + (h.covered_hours || 0), 0);
-      const coveredTxt = covered < 48 ? `${Math.round(covered)} ч` : `${(covered / 24).toFixed(1).replace('.', ',')} дн`;
-      const peak = (byHour ? hourly : d.daily).reduce((m, x) => x.withdrawal > (m?.withdrawal || 0) ? x : m, null);
-      document.getElementById('wd-kpis').innerHTML = [
-        { label: `Снято за ${days} дн`, value: money(d.total), icon: 'banknote', hint: hourly.length ? `по ${coveredTxt} наблюдений` : '' },
-        { label: 'В среднем в час', value: covered ? money(d.total / covered) : '—', icon: 'clock', hint: 'по часам, где были опросы' },
-        { label: byHour ? 'Пиковый час' : 'Пиковый день', value: peak ? money(peak.withdrawal) : '—', icon: 'trending-up', tone: 'warning',
-          hint: peak ? (byHour ? hourLabel(peak.hour) : dayLabel(peak.date)) : '' },
-        { label: 'Загрузок (инкассаций)', value: num(d.refills), icon: 'truck', tone: 'purple', hint: 'рост остатка по BTech' },
-      ].map(statBox).join('');
-
-      document.getElementById('wd-title').textContent = byHour ? 'Снято наличных по сети, по часам' : 'Снято наличных по сети, по дням';
-      const rows = byHour
-        ? hourly.map((h, i) => ({
-            label: hourLabel(h.hour), value: h.withdrawal,
-            short: i === 0 || h.hour.slice(0, 10) !== hourly[i - 1].hour.slice(0, 10) ? dayShort(h.hour.slice(0, 10)) + ' ' + hourShort(h.hour) : hourShort(h.hour),
-            extra: `${h.atms} ATM с данными · загрузок: ${h.refills}`,
-          }))
-        : d.daily.map(x => ({
-            label: dayLabel(x.date), short: dayShort(x.date), value: x.withdrawal,
-            extra: `${x.atms} ATM с данными · загрузок: ${x.refills}`,
-          }));
-      barChart(document.getElementById('wd-chart'), rows, { height: 170 });
-
-      const first = hourly[0]?.hour, last = hourly[hourly.length - 1]?.hour;
-      document.getElementById('wd-note').innerHTML = hourly.length && covered < 72
-        ? `<div class="note warn">Истории пока мало: опросы BTech есть только за ${coveredTxt} (${hourly.length} ч с данными, с ${hourLabel(first)} по ${hourLabel(last)}). Суммы за день и средние станут точными, когда сборщик проработает без перерывов хотя бы несколько суток.</div>`
-        : '';
-      renderWdAtms();
-      icons();
-    }
-
-    function renderWdAtms() {
-      const body = document.getElementById('wd-atms');
-      if (!body || !wdData) return;
-      const q = (document.getElementById('wd-q').value || '').trim().toLowerCase();
-      const rows = (wdData.atms || wdData.top_atms || []).filter(a => {
-        if (!q) return true;
-        return [a.tid, a.region, a.branch, a.address].join(' ').toLowerCase().includes(q);
-      });
-      const title = document.getElementById('wd-atms-title');
-      if (title) title.textContent = `По банкоматам · ${rows.length}`;
-      body.innerHTML = rows.map(a => `
-        <tr>
-          <td><div class="strong">${atmLink(a.tid || '—', {id: a.atm_id, tid: a.tid})}</div><div class="sub">${esc([a.region, a.branch, a.address].filter(Boolean).join(' · ') || 'не сопоставлен')}</div></td>
-          <td class="num strong">${money(a.withdrawal)}</td>
-          <td class="num">${money(a.avg_per_hour ?? a.avg_per_day)}</td>
-          <td class="num">${a.refills}</td>
-        </tr>`).join('') || '<tr><td colspan="4" class="empty">Нет снятий за период</td></tr>';
-    }
 
     let ledgerData = null;
     let ledgerBranch = '';
@@ -3589,7 +3465,6 @@
 
     async function reloadAll() {
       await Promise.all([loadStatus(), loadForecast()]);
-      if (document.getElementById('tab-withdrawals').classList.contains('active')) loadWithdrawals();
       if (document.getElementById('tab-kassa').classList.contains('active')) loadLedger();
       if (document.getElementById('tab-vash').classList.contains('active')) loadVashOps();
       if (document.getElementById('tab-efficiency').classList.contains('active')) loadEfficiency();
@@ -3611,7 +3486,7 @@
     window.renderEfResults = renderEfResults;
 
     icons();
-    if (['forecast', 'withdrawals', 'efficiency', 'kassa', 'vash', 'over400', 'encash', 'abc'].includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
+    if (['forecast', 'efficiency', 'kassa', 'vash', 'over400', 'encash', 'abc'].includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
     loadForecast().then(loadStatus);
     setInterval(reloadAll, 5 * 60 * 1000);
   </script>
