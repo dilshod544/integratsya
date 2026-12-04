@@ -171,6 +171,35 @@
       }));
     }
 
+    async function exportCashierAnalytics(kind) {
+      let url = base + `/api/cashiers/analytics/export?kind=${encodeURIComponent(kind || 'bxm')}`;
+      if (selectedImport) url += `&import_id=${encodeURIComponent(selectedImport)}`;
+      if (selectedRole) url += `&role=${encodeURIComponent(selectedRole)}`;
+      if (selectedStatus) url += `&status=${encodeURIComponent(selectedStatus)}`;
+      if (searchQuery) url += `&search=${encodeURIComponent(searchQuery)}`;
+      if (selectedPosition) url += `&position=${encodeURIComponent(selectedPosition)}`;
+      if (selectedBranch) url += `&branch=${encodeURIComponent(selectedBranch)}`;
+      try {
+        const r = await fetch(url);
+        if (!r.ok) {
+          const body = await r.json().catch(() => ({}));
+          throw new Error(typeof body.detail === 'string' ? body.detail : `HTTP ${r.status}`);
+        }
+        const blob = await r.blob();
+        const a = document.createElement('a');
+        const cd = r.headers.get('Content-Disposition') || '';
+        const m = cd.match(/filename=\"?([^\";]+)\"?/i);
+        a.href = URL.createObjectURL(blob);
+        a.download = m ? m[1] : `cashiers_${kind || 'bxm'}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      } catch (e) {
+        alert('Не удалось скачать Excel: ' + (e.message || e));
+      }
+    }
+
     function drawCats(categories) {
       const ctx = document.getElementById('cats');
       if (!ctx) return;
@@ -574,6 +603,12 @@
           renderCatsTable(globalCategories);
           setCatsView(currentCatsView);
         } catch(e) { console.warn('Cats chart render error:', e); }
+
+        const bxmLink = document.getElementById('bxm-analytics-link');
+        if (bxmLink) {
+          const q = selectedImport ? ('?import=' + encodeURIComponent(selectedImport)) : '';
+          bxmLink.href = '/dashboard/bxm-analytics.html' + q;
+        }
 
         currentPage = d.page || 1;
         totalPages = d.total_pages || 1;

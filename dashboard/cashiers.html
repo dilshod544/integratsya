@@ -41,6 +41,9 @@
       <a class="nav-btn primary" href="/dashboard/import.html">
         <i data-lucide="upload-cloud" style="width:16px;height:16px"></i> Импорт отчётов
       </a>
+      <a class="nav-btn" id="bxm-analytics-link" href="/dashboard/bxm-analytics.html" title="Операции по БХМ — отдельное окно">
+        <i data-lucide="building-2" style="width:16px;height:16px"></i> BXM Analytics
+      </a>
       <button class="nav-btn reset-btn" onclick="resetAllFilters()" title="Сбросить все выбранные фильтры">
         <i data-lucide="rotate-ccw" style="width:16px;height:16px"></i> Сбросить фильтры
       </button>
@@ -200,7 +203,10 @@
       <div class="chart-card">
         <div class="chart-head">
           <h3 id="chart-top-title">Топ 10 кассиров по операциям</h3>
-          <div id="pos-top-tabs" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <div id="pos-top-tabs" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            <button class="pill-btn" style="padding:4px 10px;font-size:11px;background:#ecfdf5;color:#047857;border-color:#a7f3d0" onclick="exportCashierAnalytics('top')" title="Скачать топ кассиров в Excel">⬇ Excel</button>
+          </div>
         </div>
         <div class="chart-container"><canvas id="top"></canvas></div>
       </div>
@@ -212,6 +218,7 @@
             <button id="btn-cats-chart" class="pill-btn active" style="padding:4px 10px;font-size:11px" onclick="setCatsView('chart')">📊 Диаграмма</button>
             <button id="btn-cats-table" class="pill-btn" style="padding:4px 10px;font-size:11px" onclick="setCatsView('table')">📋 Табличный вид</button>
             <button class="pill-btn" style="padding:4px 10px;font-size:11px;background:#eff6ff;color:#2563eb;border-color:#bfdbfe" onclick="openCatsExpandModal()" title="Открыть в полном окне / Увеличить">🔍 Увеличить</button>
+            <button class="pill-btn" style="padding:4px 10px;font-size:11px;background:#ecfdf5;color:#047857;border-color:#a7f3d0" onclick="exportCashierAnalytics('categories')" title="Скачать структуру операций в Excel">⬇ Excel</button>
           </div>
         </div>
         <div id="cats-chart-view" class="chart-container"><canvas id="cats"></canvas></div>
@@ -401,7 +408,7 @@
     </div>
   </div>
 
-  <script src="/dashboard/js/cashiers.js?v=periods3"></script>
+  <script src="/dashboard/js/cashiers.js?v=bxm2"></script>
 <script src="/dashboard/js/auth-nav.js"></script>
 </body>
 </html>

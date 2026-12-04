@@ -6,6 +6,7 @@ from .analytics import (
     cashier_analytics,
     cashier_detail,
     cashier_role,
+    export_cashier_analytics_xlsx,
 )
 from .helpers import (
     BACK_GROUPS,
@@ -65,4 +66,5 @@ __all__ = [
     "_enrich",
     "cashier_analytics",
     "cashier_detail",
+    "export_cashier_analytics_xlsx",
 ]

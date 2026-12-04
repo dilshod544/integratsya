@@ -323,7 +323,10 @@ def _filter_rows(
 
 
 def _operation_totals(rows: List[Dict[str, Any]], role_q: str):
-    """Category breakdown and BEK/FRONT totals for the rows on screen."""
+    """Category breakdown and BEK/FRONT totals for the rows on screen.
+
+    When role_q is back|front, only that channel is counted in totals and categories.
+    """
     cats: dict[str, dict] = {}
     allowed_group = role_q if role_q in ('back', 'front') else None
     bek_tot = front_tot = 0.0
@@ -340,19 +343,26 @@ def _operation_totals(rows: List[Dict[str, Any]], role_q: str):
             mins = float(v.get('minutes', 0) or 0)
             op_group = _classify_op_group(n)
             if op_group == 'back':
-                bek_tot += cnt
                 row_has_ops = True
+                if allowed_group in (None, 'back'):
+                    bek_tot += cnt
             elif op_group == 'front':
-                front_tot += cnt
                 row_has_ops = True
+                if allowed_group in (None, 'front'):
+                    front_tot += cnt
             if allowed_group is not None and op_group != allowed_group:
                 continue
             a = cats.setdefault(n, {'name': n, 'count': 0, 'minutes': 0})
             a['count'] += cnt
             a['minutes'] += mins
         if not row_has_ops:
-            bek_tot += float(x.get('bek_count', 0) or 0)
-            front_tot += float(x.get('front_count', 0) or 0)
+            if allowed_group == 'back':
+                bek_tot += float(x.get('bek_count', 0) or 0)
+            elif allowed_group == 'front':
+                front_tot += float(x.get('front_count', 0) or 0)
+            else:
+                bek_tot += float(x.get('bek_count', 0) or 0)
+                front_tot += float(x.get('front_count', 0) or 0)
 
     tot_cat_count = sum(c['count'] for c in cats.values()) or 1
     categories = []
@@ -363,7 +373,15 @@ def _operation_totals(rows: List[Dict[str, Any]], role_q: str):
 
 
 def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role: Optional[str]) -> Dict[str, Any]:
-    total_ops = bek_tot + front_tot
+    role_q = str(role or '').strip().lower()
+    if role_q == 'back':
+        total_ops = bek_tot
+        front_tot = 0.0
+    elif role_q == 'front':
+        total_ops = front_tot
+        bek_tot = 0.0
+    else:
+        total_ops = bek_tot + front_tot
     total_min = sum(float(x.get('operations_minutes', 0) or 0) for x in rows)
     working = [x for x in rows if float(x.get('operations_count') or 0) > 0]
     tot_load = sum(float(x.get('load_percent', 0) or 0) for x in working)
@@ -401,9 +419,51 @@ def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role:
     }
 
 
+def _bxm_stats(rows: List[Dict[str, Any]], role: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Операции по каждому БХМ: сумма по убыванию + доля от общей суммы.
+
+    role=back|front → operations and channel totals only for that side.
+    """
+    role_q = str(role or '').strip().lower()
+    buckets: dict[str, dict[str, float]] = {}
+    for x in rows:
+        name = (x.get('branch_name') or '').strip() or 'Не указан'
+        b = buckets.setdefault(name, {
+            'operations': 0.0, 'cashiers': 0.0, 'bek': 0.0, 'front': 0.0,
+        })
+        b['operations'] += _top_metric_value(x, role)
+        bek = float(x.get('bek_count', 0) or 0)
+        front = float(x.get('front_count', 0) or 0)
+        if role_q == 'back':
+            b['bek'] += bek
+        elif role_q == 'front':
+            b['front'] += front
+        else:
+            b['bek'] += bek
+            b['front'] += front
+        b['cashiers'] += 1
+    total_ops = sum(v['operations'] for v in buckets.values()) or 0.0
+    out = []
+    for name, v in buckets.items():
+        ops = round(v['operations'])
+        cashiers = int(v['cashiers'])
+        out.append({
+            'branch_name': name,
+            'operations': ops,
+            'cashiers': cashiers,
+            'bek_operations': round(v['bek']),
+            'front_operations': round(v['front']),
+            'avg_per_cashier': round(ops / cashiers) if cashiers else 0,
+            'pct': round(100.0 * v['operations'] / total_ops, 1) if total_ops else 0.0,
+        })
+    out.sort(key=lambda z: (-z['operations'], z['branch_name']))
+    return out
+
+
 _EMPTY_RESPONSE = {
     'summary': {}, 'cashiers': [], 'top_cashiers': [], 'categories': [], 'positions': [],
-    'branches': [], 'top_by_position': {}, 'import': None, 'imports': [],
+    'branches': [], 'bxm_stats': [], 'bxm_top10': [], 'top_by_position': {},
+    'import': None, 'imports': [],
     'page': 1, 'page_size': 25, 'total_pages': 1, 'total': 0,
 }
 
@@ -436,6 +496,8 @@ def cashier_analytics(
     top_cashiers, top_by_position = _build_top_lists(rows, role_q)
     rows = sorted(rows, key=lambda z: (-_top_metric_value(z, role_q), z.get('full_name') or ''))
     categories_list, bek_tot, front_tot = _operation_totals(rows, role_q)
+    bxm_stats = _bxm_stats(rows, role_q)
+    bxm_top10 = [b for b in bxm_stats if b['operations'] > 0][:10]
 
     total = len(rows)
     page_size = min(max(1, page_size), 200)
@@ -452,12 +514,316 @@ def cashier_analytics(
         'categories': categories_list,
         'positions': positions_list,
         'branches': branches_list,
+        'bxm_stats': bxm_stats,
+        'bxm_top10': bxm_top10,
         'top_by_position': top_by_position,
         'page': page,
         'page_size': page_size,
         'total': total,
         'total_pages': total_pages,
     }
+
+
+def export_cashier_analytics_xlsx(
+    kind: str = 'bxm',
+    import_id: Optional[int] = None,
+    role: Optional[str] = None,
+    search: Optional[str] = None,
+    position: Optional[str] = None,
+    status: Optional[str] = None,
+    branch: Optional[str] = None,
+) -> bytes:
+    """Excel: clean column tables only (no mixed vertical dump)."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    kind = (kind or 'bxm').strip().lower()
+    if kind not in {'bxm', 'categories', 'top', 'all'}:
+        raise ValueError("kind: bxm | categories | top | all")
+
+    role_q = str(role or '').strip().lower()
+    role_label = {'back': 'Только БЭК', 'front': 'Только ФРОНТ'}.get(role_q, 'Все (БЭК + ФРОНТ)')
+
+    data = cashier_analytics(
+        import_id=import_id, page=1, page_size=1,
+        role=role, search=search, position=position, status=status, branch=branch,
+    )
+    if not data.get('import'):
+        raise ValueError('Нет загруженных отчётов кассиров')
+
+    cashiers_all: list = []
+    page_i = 1
+    while True:
+        chunk = cashier_analytics(
+            import_id=import_id, page=page_i, page_size=200,
+            role=role, search=search, position=position, status=status, branch=branch,
+        )
+        cashiers_all.extend(chunk.get('cashiers') or [])
+        if page_i >= int(chunk.get('total_pages') or 1):
+            break
+        page_i += 1
+    cashiers_all.sort(key=lambda z: (-_top_metric_value(z, role), z.get('full_name') or ''))
+
+    s = data.get('summary') or {}
+    imp = data.get('import') or {}
+    cats = data.get('categories') or []
+    bxm = data.get('bxm_stats') or []
+    top10 = data.get('bxm_top10') or []
+
+    wb = Workbook()
+    head_font = Font(bold=True, color='FFFFFF', name='Calibri', size=11)
+    head_fill = PatternFill('solid', fgColor='0F766E')
+    thin = Border(
+        left=Side(style='thin', color='CBD5E1'),
+        right=Side(style='thin', color='CBD5E1'),
+        top=Side(style='thin', color='CBD5E1'),
+        bottom=Side(style='thin', color='CBD5E1'),
+    )
+    zebra = PatternFill('solid', fgColor='F8FAFC')
+
+    def autosize(ws, widths=None, max_w=40):
+        if widths:
+            for col, w in widths.items():
+                ws.column_dimensions[col].width = w
+            return
+        for idx, col in enumerate(ws.columns, start=1):
+            width = 0
+            for c in col:
+                if c.value is None:
+                    continue
+                width = max(width, len(str(c.value)))
+            ws.column_dimensions[get_column_letter(idx)].width = min(max_w, max(10, width + 2))
+
+    def style_header(ws, ncol: int):
+        ws.freeze_panes = 'A2'
+        ws.auto_filter.ref = f'A1:{get_column_letter(ncol)}{max(1, ws.max_row)}'
+        for cell in ws[1]:
+            cell.font = head_font
+            cell.fill = head_fill
+            cell.alignment = Alignment(vertical='center', horizontal='center', wrap_text=True)
+            cell.border = thin
+        ws.row_dimensions[1].height = 22
+
+    def write_table(title: str, headers, rows: list, num_cols=None):
+        """One sheet = one clean table. Row 1 headers, data from row 2."""
+        ws = wb.create_sheet(title[:31])
+        ws.append(headers)
+        for row in rows:
+            ws.append(list(row))
+        ncol = len(headers)
+        style_header(ws, ncol)
+        num_cols = num_cols or set()
+        for r_i, row_cells in enumerate(ws.iter_rows(min_row=2, max_row=ws.max_row, max_col=ncol), start=2):
+            for c_i, cell in enumerate(row_cells, start=1):
+                cell.border = thin
+                cell.alignment = Alignment(vertical='center')
+                if r_i % 2 == 0:
+                    cell.fill = zebra
+                if c_i in num_cols and isinstance(cell.value, (int, float)):
+                    cell.number_format = '#,##0.0' if isinstance(cell.value, float) else '#,##0'
+                    cell.alignment = Alignment(vertical='center', horizontal='right')
+        autosize(ws)
+        return ws
+
+    def op_section(name: str) -> str:
+        g = _classify_op_group(name or '')
+        return {'back': 'БЭК', 'front': 'ФРОНТ'}.get(g, '—')
+
+    # —— Параметры (2 columns) ——
+    meta = wb.active
+    meta.title = 'Параметры'
+    meta.append(['Параметр', 'Значение'])
+    for row in [
+        ('Период', imp.get('period_label') or ''),
+        ('Файл', imp.get('filename') or ''),
+        ('Тип выгрузки', kind),
+        ('Фильтр роль', role_label),
+        ('Фильтр БХМ', branch or 'все'),
+        ('Фильтр должность', position or 'все'),
+        ('Фильтр статус', status or 'все'),
+        ('Поиск', search or ''),
+        ('Кассиров', len(cashiers_all)),
+        ('Филиалов', len(bxm)),
+        ('Видов операций', len(cats)),
+    ]:
+        meta.append(list(row))
+    style_header(meta, 2)
+    for r_i, row_cells in enumerate(meta.iter_rows(min_row=2, max_row=meta.max_row, max_col=2), start=2):
+        for cell in row_cells:
+            cell.border = thin
+            cell.alignment = Alignment(vertical='center')
+            if r_i % 2 == 0:
+                cell.fill = zebra
+    autosize(meta, {'A': 28, 'B': 48})
+
+    # —— KPI as ONE row of columns (import-friendly) ——
+    kpi_headers = [
+        'Период', 'БХМ', 'Роль',
+        'Всего_операций', 'БЭК_операций', 'ФРОНТ_операций', 'Доля_БЭК_%', 'Доля_ФРОНТ_%',
+        'Кассиров', 'Работают', 'Ср_нагрузка_%',
+        'Минут', 'Часов', 'Ср_сек_на_операцию',
+        'Активных', 'В_отпуске', 'В_декрете', 'Без_замены',
+        'Временные', 'Вакантные', 'С_выговором',
+    ]
+    kpi_row = [
+        imp.get('period_label') or '',
+        branch or 'все',
+        role_label,
+        s.get('operations'),
+        s.get('bek_operations'),
+        s.get('front_operations'),
+        s.get('bek_pct'),
+        s.get('front_pct'),
+        s.get('cashiers'),
+        s.get('working_cashiers'),
+        s.get('avg_load_percent'),
+        s.get('minutes'),
+        s.get('hours'),
+        s.get('avg_seconds_per_operation'),
+        s.get('active_cashiers'),
+        s.get('vacation_cashiers'),
+        s.get('maternity_cashiers'),
+        s.get('no_replacement_cashiers'),
+        s.get('temporary_cashiers'),
+        s.get('vacant_positions'),
+        s.get('disciplined_cashiers'),
+    ]
+    if role_q == 'back':
+        drop = {'ФРОНТ_операций', 'Доля_ФРОНТ_%'}
+        keep = [i for i, h in enumerate(kpi_headers) if h not in drop]
+        kpi_headers = [kpi_headers[i] for i in keep]
+        kpi_row = [kpi_row[i] for i in keep]
+    elif role_q == 'front':
+        drop = {'БЭК_операций', 'Доля_БЭК_%'}
+        keep = [i for i, h in enumerate(kpi_headers) if h not in drop]
+        kpi_headers = [kpi_headers[i] for i in keep]
+        kpi_row = [kpi_row[i] for i in keep]
+
+    write_table('KPI', kpi_headers, [kpi_row], num_cols=set(range(4, len(kpi_headers) + 1)))
+
+    # —— БХМ ——
+    if kind in {'bxm', 'all'}:
+        if role_q == 'back':
+            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
+            rows = [
+                (i, b['branch_name'], b['operations'], b.get('bek_operations'),
+                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
+                for i, b in enumerate(bxm, start=1)
+            ]
+            num = {1, 3, 4, 5, 6, 7}
+        elif role_q == 'front':
+            headers = ['№', 'БХМ', 'Операций', 'ФРОНТ', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
+            rows = [
+                (i, b['branch_name'], b['operations'], b.get('front_operations'),
+                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
+                for i, b in enumerate(bxm, start=1)
+            ]
+            num = {1, 3, 4, 5, 6, 7}
+        else:
+            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'ФРОНТ', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
+            rows = [
+                (i, b['branch_name'], b['operations'], b.get('bek_operations'), b.get('front_operations'),
+                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
+                for i, b in enumerate(bxm, start=1)
+            ]
+            num = {1, 3, 4, 5, 6, 7, 8}
+        write_table('БХМ', headers, rows, num_cols=num)
+
+        def bxm_tuple(i, b):
+            if role_q == 'back':
+                return (
+                    i, b['branch_name'], b['operations'], b.get('bek_operations'),
+                    b['cashiers'], b.get('avg_per_cashier'), b['pct'],
+                )
+            if role_q == 'front':
+                return (
+                    i, b['branch_name'], b['operations'], b.get('front_operations'),
+                    b['cashiers'], b.get('avg_per_cashier'), b['pct'],
+                )
+            return (
+                i, b['branch_name'], b['operations'],
+                b.get('bek_operations'), b.get('front_operations'),
+                b['cashiers'], b.get('avg_per_cashier'), b['pct'],
+            )
+
+        write_table(
+            'Топ10_БХМ',
+            headers,
+            [bxm_tuple(i, b) for i, b in enumerate(top10, start=1)],
+            num_cols=num,
+        )
+
+    # —— Операции ——
+    if kind in {'categories', 'all'}:
+        write_table(
+            'Операции',
+            ['№', 'Операция', 'Раздел', 'Количество', 'Минут', 'Часов', 'Доля_%'],
+            [
+                (
+                    i, c.get('name'), op_section(c.get('name') or ''),
+                    c.get('count'), c.get('minutes'),
+                    round(float(c.get('minutes') or 0) / 60, 1),
+                    c.get('pct'),
+                )
+                for i, c in enumerate(cats, start=1)
+            ],
+            num_cols={1, 4, 5, 6, 7},
+        )
+
+    # —— Кассиры ——
+    if kind in {'top', 'all'}:
+        if role_q == 'back':
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Статус',
+                  'БЭК', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
+            def crow(i, t):
+                mins = float(t.get('operations_minutes') or 0)
+                return (
+                    i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
+                    t.get('branch_name'), t.get('position'), t.get('hr_status_label'),
+                    t.get('bek_count'), t.get('load_percent'),
+                    round(mins), round(mins / 60, 1), t.get('days_worked'), t.get('std_days'),
+                )
+            nset = {1, 8, 9, 10, 11, 12, 13}
+        elif role_q == 'front':
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Статус',
+                  'ФРОНТ', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
+            def crow(i, t):
+                mins = float(t.get('operations_minutes') or 0)
+                return (
+                    i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
+                    t.get('branch_name'), t.get('position'), t.get('hr_status_label'),
+                    t.get('front_count'), t.get('load_percent'),
+                    round(mins), round(mins / 60, 1), t.get('days_worked'), t.get('std_days'),
+                )
+            nset = {1, 8, 9, 10, 11, 12, 13}
+        else:
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Роль', 'Статус',
+                  'Операций', 'БЭК', 'ФРОНТ', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
+            def crow(i, t):
+                mins = float(t.get('operations_minutes') or 0)
+                role_name = {'back': 'БЭК', 'front': 'ФРОНТ'}.get(t.get('cashier_type') or '', '—')
+                return (
+                    i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
+                    t.get('branch_name'), t.get('position'), role_name, t.get('hr_status_label'),
+                    t.get('operations_count'), t.get('bek_count'), t.get('front_count'),
+                    t.get('load_percent'), round(mins), round(mins / 60, 1),
+                    t.get('days_worked'), t.get('std_days'),
+                )
+            nset = {1, 9, 10, 11, 12, 13, 14, 15, 16}
+
+        if kind in {'top', 'all'}:
+            top_src = data.get('top_cashiers') or cashiers_all[:10]
+            write_table('Топ_кассиров', ch, [crow(i, t) for i, t in enumerate(top_src, start=1)], num_cols=nset)
+        if kind == 'all':
+            write_table('Кассиры', ch, [crow(i, t) for i, t in enumerate(cashiers_all, start=1)], num_cols=nset)
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
 
 
 def cashier_detail(report_id: int) -> Optional[Dict[str, Any]]:

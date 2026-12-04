@@ -178,6 +178,7 @@ from core.cashier import (
     cashier_detail,
     delete_cashier_import,
     detect_period,
+    export_cashier_analytics_xlsx,
     list_cashier_imports,
     normalize_period,
     parse_cashiers_xlsx,
@@ -2035,6 +2036,39 @@ async def get_cashier_analytics(
     branch: Optional[str] = Query(None, description="Фильтр по филиалу/БХМ"),
 ):
     return cashier_analytics(import_id, page, page_size, role, search, position, status, branch)
+
+
+@app.get("/api/cashiers/analytics/export", summary="Excel: аналитика кассиров (БХМ / структура / топ)")
+async def export_cashier_analytics(
+    kind: str = Query("bxm", description="bxm | categories | top | all"),
+    import_id: Optional[int] = Query(None),
+    role: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    position: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    branch: Optional[str] = Query(None),
+):
+    from fastapi.responses import Response
+
+    try:
+        content = export_cashier_analytics_xlsx(
+            kind=kind,
+            import_id=import_id,
+            role=role,
+            search=search,
+            position=position,
+            status=status,
+            branch=branch,
+        )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    fname = f"cashiers_{kind}_{stamp}.xlsx"
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
 
 
 @app.get("/api/cashiers/{report_id}", summary="Углублённая аналитика одного кассира")

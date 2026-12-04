@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BXM Analytics — операции по филиалам</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;850&display=swap" rel="stylesheet">
+  <script src="/dashboard/js/utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=bxm9">
+  <link rel="stylesheet" href="/dashboard/css/bxm-analytics.css?v=9">
+</head>
+<body>
+  <header>
+    <div style="display:flex;align-items:center;gap:12px">
+      <div class="brand-logo"><i data-lucide="building-2" style="width:20px;height:20px"></i></div>
+      <div>
+        <div class="brand-title">BXM Analytics</div>
+        <div class="status-badge"><span class="status-dot"></span> Branch operations</div>
+      </div>
+    </div>
+    <div class="header-nav">
+      <a class="nav-btn" id="link-cashiers" href="/dashboard/cashiers.html">
+        <i data-lucide="users" style="width:16px;height:16px"></i> Кассиры
+      </a>
+      <a class="nav-btn" href="/dashboard/index.html">
+        <i data-lucide="home" style="width:16px;height:16px"></i> Главная
+      </a>
+      <a class="nav-btn primary" href="/dashboard/import.html">
+        <i data-lucide="upload-cloud" style="width:16px;height:16px"></i> Импорт отчётов
+      </a>
+      <button class="nav-btn" type="button" id="btn-excel-header">
+        <i data-lucide="download" style="width:16px;height:16px"></i> Excel
+      </button>
+    </div>
+  </header>
+
+  <!-- ========== LIST VIEW ========== -->
+  <main class="bxm-wrap view active" id="view-list">
+    <section class="hero-card">
+      <div class="hero-content">
+        <h2>Аналитика по филиалам (БХМ)</h2>
+        <p>Рейтинг по объёму операций, БЭК/ФРОНТ, нагрузка. Нажмите филиал — откроется полный экран аналитики.</p>
+      </div>
+      <div class="hero-actions">
+        <div class="action-card" style="cursor:default">
+          <div class="action-icon green"><i data-lucide="sigma"></i></div>
+          <div>
+            <div class="action-title" id="k-ops">—</div>
+            <div class="action-sub">Всего операций сети</div>
+          </div>
+        </div>
+        <div class="action-card" style="cursor:default">
+          <div class="action-icon" style="background:#eff6ff;color:#2563eb"><i data-lucide="building-2"></i></div>
+          <div>
+            <div class="action-title" id="k-bxm">—</div>
+            <div class="action-sub">Филиалов в рейтинге</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="notice-banner">
+      <i data-lucide="info" style="width:18px;height:18px;color:#059669;flex-shrink:0"></i>
+      <span id="notice-text">Загрузка…</span>
+      <label class="period-picker" id="period-picker" style="display:none">
+        <i data-lucide="calendar" style="width:16px;height:16px"></i>
+        Период:
+        <select id="period-select"></select>
+      </label>
+    </div>
+
+    <section class="bxm-list-kpis" id="list-kpis">
+      <div class="kpi-card highlight">
+        <div class="kpi-head"><span class="kpi-title" id="k-ops-title">Всего операций</span></div>
+        <div class="kpi-value" id="k-ops-total" style="font-size:28px">—</div>
+        <div class="kpi-sub" id="k-ops-sub">сеть · все каналы</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-head"><span class="kpi-title">Лидер сети</span></div>
+        <div class="kpi-value" id="k-top1-name" style="font-size:18px;line-height:1.25">—</div>
+        <div class="kpi-sub" id="k-top1-ops">—</div>
+      </div>
+      <div class="kpi-card" id="kpi-channel">
+        <div class="kpi-head"><span class="kpi-title" id="k-channel-title">БЭК / ФРОНТ</span></div>
+        <div class="kpi-value" id="k-bek-front" style="font-size:26px;color:#2563eb">—</div>
+        <div class="kpi-sub" id="k-bek-front-sub">все филиалы</div>
+      </div>
+    </section>
+
+    <section class="filters-card" style="margin:20px 0">
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+        <input type="search" id="search-input" placeholder="Поиск БХМ…" style="flex:1;min-width:220px;font:inherit;padding:10px 14px;border-radius:12px;border:1px solid #cbd5e1;font-weight:600">
+        <select id="role-select" style="font:inherit;padding:10px 12px;border-radius:12px;border:1px solid #cbd5e1;font-weight:650">
+          <option value="">Все операции (БЭК + ФРОНТ)</option>
+          <option value="back">Только БЭК</option>
+          <option value="front">Только ФРОНТ</option>
+        </select>
+        <button class="pill-btn active" type="button" id="chip-all" style="padding:8px 12px;font-size:12px">Все БХМ</button>
+        <button class="pill-btn" type="button" id="chip-top10" style="padding:8px 12px;font-size:12px">Топ 10</button>
+      </div>
+    </section>
+
+    <section class="table-card">
+      <div class="table-head">
+        <h3 id="table-title">Филиалы по операциям (убывание)</h3>
+        <button class="pill-btn" type="button" id="btn-excel-list" style="padding:6px 12px;font-size:12px;background:#ecfdf5;color:#047857;border-color:#a7f3d0">⬇ Excel рейтинг</button>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:48px">№</th>
+              <th>БХМ / Филиал</th>
+              <th id="th-channel">БЭК / ФРОНТ</th>
+              <th>Кассиров</th>
+              <th>Всего операций</th>
+              <th>Доля %</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========== DETAIL FULL PAGE ========== -->
+  <main class="bxm-wrap view" id="view-detail">
+    <a href="#" class="detail-back" id="btn-back-list">← Назад к списку БХМ</a>
+
+    <section class="bxm-hero">
+      <div>
+        <div class="bxm-hero-meta">
+          <span class="bxm-chip">БХМ</span>
+          <span class="bxm-chip gold" id="d-rank">—</span>
+        </div>
+        <h1 id="d-name">—</h1>
+        <p class="bxm-hero-sub" id="d-sub">Полная аналитика филиала</p>
+      </div>
+      <div class="bxm-hero-side">
+        <div class="bxm-hero-ops">
+          <div class="lbl">Всего операций</div>
+          <div class="val" id="d-ops">—</div>
+          <div class="sub" id="d-share">—</div>
+        </div>
+        <button type="button" class="bxm-excel-btn" id="btn-excel-branch">
+          <i data-lucide="download" style="width:16px;height:16px"></i>
+          Excel филиала
+        </button>
+      </div>
+    </section>
+
+    <section class="bxm-metrics" id="d-metrics">
+      <article class="bxm-metric bek hide-front-only" id="metric-bek">
+        <div class="top">
+          <div class="title">БЭК (бэк-офис)</div>
+          <div class="ico"><i data-lucide="archive" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-bek">—</div>
+          <div class="hint" id="d-bek-pct">—</div>
+        </div>
+      </article>
+      <article class="bxm-metric front hide-bek-only" id="metric-front">
+        <div class="top">
+          <div class="title">ФРОНТ (фронт-офис)</div>
+          <div class="ico"><i data-lucide="handshake" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-front">—</div>
+          <div class="hint" id="d-front-pct">—</div>
+        </div>
+      </article>
+      <article class="bxm-metric staff">
+        <div class="top">
+          <div class="title">Кассиров / работают</div>
+          <div class="ico"><i data-lucide="users" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-cash">—</div>
+          <div class="hint" id="d-avg">—</div>
+        </div>
+      </article>
+      <article class="bxm-metric load">
+        <div class="top">
+          <div class="title">Средняя нагрузка</div>
+          <div class="ico"><i data-lucide="gauge" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-load">—</div>
+          <div class="hint" id="d-load-hint">от нормы рабочего времени</div>
+        </div>
+      </article>
+      <article class="bxm-metric time">
+        <div class="top">
+          <div class="title">Часов работы</div>
+          <div class="ico"><i data-lucide="clock" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-hours">—</div>
+          <div class="hint" id="d-sec">ср. сек / операция</div>
+        </div>
+      </article>
+      <article class="bxm-metric ops">
+        <div class="top">
+          <div class="title">Производительность</div>
+          <div class="ico"><i data-lucide="zap" style="width:18px;height:18px"></i></div>
+        </div>
+        <div>
+          <div class="value" id="d-prod">—</div>
+          <div class="hint">опер. на 1 кассира</div>
+        </div>
+      </article>
+    </section>
+
+    <section class="bxm-panels">
+      <div class="bxm-panel span-mix" id="panel-mix">
+        <h3>Канал: БЭК / ФРОНТ</h3>
+        <p class="panel-sub" id="panel-mix-sub">Доля бэк- и фронт-операций филиала</p>
+        <div class="mix-wrap">
+          <div class="mix-chart"><canvas id="d-mix"></canvas></div>
+          <div class="mix-legend">
+            <div class="mix-row">
+              <span class="mix-dot bek"></span>
+              <div>
+                <div id="d-bek-lbl">БЭК: —</div>
+                <div class="mix-bar" style="margin-top:6px"><i class="bek" id="d-bek-bar" style="width:0%"></i></div>
+              </div>
+              <strong id="d-bek-pct2">—</strong>
+            </div>
+            <div class="mix-row">
+              <span class="mix-dot front"></span>
+              <div>
+                <div id="d-front-lbl">ФРОНТ: —</div>
+                <div class="mix-bar" style="margin-top:6px"><i class="front" id="d-front-bar" style="width:0%"></i></div>
+              </div>
+              <strong id="d-front-pct2">—</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bxm-panel">
+        <h3>Ключевые выводы</h3>
+        <p class="panel-sub">Что важно по этому филиалу</p>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="k">Место в сети</span>
+            <span class="v" id="d-insight-rank">—</span>
+          </div>
+          <div class="insight-item">
+            <span class="k">Топ-операция</span>
+            <span class="v" id="d-insight-topop">—</span>
+          </div>
+          <div class="insight-item">
+            <span class="k">Концентрация топ-3</span>
+            <span class="v" id="d-insight-conc">—</span>
+          </div>
+          <div class="insight-item">
+            <span class="k">Кадровый статус</span>
+            <span class="v" id="d-insight-hr">—</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="bxm-panel">
+        <h3>Топ операций</h3>
+        <p class="panel-sub">Доля в объёме филиала</p>
+        <div class="top-op-bars" id="d-top-ops"></div>
+      </div>
+    </section>
+
+    <section class="bxm-charts">
+      <div class="bxm-chart-box">
+        <div class="head">
+          <h3>Структура операций</h3>
+          <div id="cats-tabs" style="display:flex;gap:6px">
+            <button type="button" class="pill-btn active" data-cats="chart" style="padding:4px 10px;font-size:11px">Диаграмма</button>
+            <button type="button" class="pill-btn" data-cats="table" style="padding:4px 10px;font-size:11px">Таблица</button>
+          </div>
+        </div>
+        <div id="d-cats-chart" class="bxm-chart-area"><canvas id="d-chart"></canvas></div>
+        <div id="d-cats-table" class="bxm-table-scroll" style="display:none">
+          <table style="width:100%;font-size:12px">
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>Операция</th>
+                <th>Раздел</th>
+                <th class="r">Кол-во</th>
+                <th class="r">Минут</th>
+                <th class="r">Доля %</th>
+              </tr>
+            </thead>
+            <tbody id="d-ops-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bxm-chart-box">
+        <div class="head">
+          <h3>Топ кассиров</h3>
+        </div>
+        <div class="bxm-chart-area"><canvas id="d-top-cash"></canvas></div>
+      </div>
+    </section>
+
+    <section class="table-card">
+      <div class="table-head">
+        <h3>Все кассиры этого БХМ</h3>
+        <span class="status-badge" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe" id="d-cash-count">—</span>
+      </div>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>№</th>
+              <th>Кассир</th>
+              <th>Должность / статус</th>
+              <th>Операций</th>
+              <th>БЭК</th>
+              <th>ФРОНТ</th>
+              <th>Нагрузка %</th>
+            </tr>
+          </thead>
+          <tbody id="d-cash-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/dashboard/js/bxm-analytics.js?v=9"></script>
+  <script src="/dashboard/js/auth-nav.js"></script>
+</body>
+</html>

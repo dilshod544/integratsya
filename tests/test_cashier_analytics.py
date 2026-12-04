@@ -6,6 +6,7 @@ import pytest
 from api.core.cashier.helpers import clean_branch_name, norm, num, parse_hr_status, sval
 from api.core.cashier.analytics import (
     _build_top_lists,
+    _bxm_stats,
     _top_metric_value,
     apply_replacement_pairing,
     cashier_role,
@@ -216,3 +217,32 @@ def test_temp_covers_the_seat_below_and_label_follows_pairing():
     assert a["hr_status_label"] == "🟣 В декрете (без замены!)"
     assert c["hr_status_label"] == "🟣 В декрете (замена: VAKT B)"
     assert b["hr_status_label"] == "🟡 Временный (замещает DEKRET C)"
+
+
+def test_bxm_stats_sorted_desc_with_share():
+    rows = [
+        {"branch_name": "Yunusobod BXM", "operations_count": 100, "bek_count": 40, "front_count": 60},
+        {"branch_name": "Yunusobod BXM", "operations_count": 50, "bek_count": 20, "front_count": 30},
+        {"branch_name": "Chilonzor BXM", "operations_count": 200, "bek_count": 80, "front_count": 120},
+        {"branch_name": "", "operations_count": 10, "bek_count": 0, "front_count": 10},
+    ]
+    stats = _bxm_stats(rows)
+    assert [s["branch_name"] for s in stats] == ["Chilonzor BXM", "Yunusobod BXM", "Не указан"]
+    assert stats[0]["operations"] == 200 and stats[0]["cashiers"] == 1
+    assert stats[0]["bek_operations"] == 80 and stats[0]["front_operations"] == 120
+    assert stats[1]["operations"] == 150 and stats[1]["cashiers"] == 2 and stats[1]["avg_per_cashier"] == 75
+    assert stats[0]["pct"] == 55.6  # 200/360
+
+
+def test_bxm_stats_role_back_hides_front_channel():
+    rows = [
+        {"branch_name": "A", "operations_count": 100, "bek_count": 70, "front_count": 30},
+        {"branch_name": "B", "operations_count": 50, "bek_count": 10, "front_count": 40},
+    ]
+    stats = _bxm_stats(rows, role="back")
+    assert stats[0]["branch_name"] == "A"
+    assert stats[0]["operations"] == 70
+    assert stats[0]["bek_operations"] == 70
+    assert stats[0]["front_operations"] == 0
+    assert stats[1]["operations"] == 10
+    assert stats[1]["front_operations"] == 0
