@@ -35,6 +35,7 @@ Bank Intelligence Platform — FastAPI Backend
     POST  /api/osrm/route                   → геометрия маршрута по дорогам (OSRM)
     GET   /api/incassation/plan             → прогнозный план инкассации
     GET   /api/analytics/atm-status         → состояние сети BTech: работают/заняты/офлайн/не заряжены
+    GET   /api/analytics/atm-income         → доход со снятий (день/месяц/всего, 1% от выдачи)
     GET   /api/analytics/forecast           → прогноз снятий (XGBoost, переобучается раз в сутки)
     GET   /api/analytics/withdrawals        → фактические снятия по дням
     GET   /api/analytics/atm-efficiency     → спрос в час и лишние деньги (запас сверх нормы)
@@ -81,7 +82,7 @@ import atm_monitor.db as atm_monitor_db
 import atm_monitor.forecast as atm_forecast
 import atm_monitor.history as atm_history
 import atm_monitor.scheduler as atm_collector
-from core import ai_assistant, atm_analytics, atm_live, auth, economics, savings
+from core import ai_assistant, atm_analytics, atm_income, atm_live, auth, economics, savings
 from core import atm_abc, atm_encashments
 from core import incassation_plan as inc_plan
 from core.config import (
@@ -320,6 +321,11 @@ def atm_monitor_card(id: Optional[int] = None, tid: Optional[str] = None, termin
         atm_id = next(iter(ids), None)
     card = atm_monitor_api.atm_card_data(atm_id) if atm_id is not None else None
     if card:
+        try:
+            aid = int((card.get("atm") or {}).get("id") or atm_id)
+            card["income"] = atm_income.atm_income_detail(aid, days=366)
+        except Exception:
+            card["income"] = None
         return card
     ref = id or tid or terminal or "?"
     if registry:
@@ -1793,6 +1799,50 @@ def put_economics(payload: EconomicsUpdate, user: Dict[str, Any] = Depends(requi
 @app.get("/api/analytics/atm-status", summary="Состояние сети: работают, заняты, офлайн, не заряжены, неисправности")
 def analytics_atm_status():
     return atm_analytics.network_status()
+
+
+@app.get("/api/analytics/atm-income", summary="Доход со снятий: день / месяц / всего (1% от выдачи UZS)")
+def analytics_atm_income():
+    return atm_income.network_income()
+
+
+class AtmIncomeExportRequest(BaseModel):
+    atm_ids: List[int]
+    region: Optional[str] = None
+    filter_label: Optional[str] = None
+    search: Optional[str] = None
+
+
+@app.post("/api/analytics/atm-income/export", summary="Excel: доход выбранных банкоматов")
+def analytics_atm_income_export(payload: AtmIncomeExportRequest):
+    try:
+        content = atm_income.export_income_xlsx(
+            payload.atm_ids,
+            region=payload.region,
+            filter_label=payload.filter_label,
+            search=payload.search,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    return Response(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="atm-income_{stamp}.xlsx"'},
+    )
+
+
+@app.get("/api/analytics/atm-income/{atm_id}", summary="Доход одного банкомата")
+def analytics_atm_income_one(
+    atm_id: int,
+    days: int = Query(366, ge=7, le=366),
+    day_from: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    day_to: Optional[str] = Query(None, description="YYYY-MM-DD"),
+):
+    row = atm_income.atm_income_detail(atm_id, days=days, day_from=day_from, day_to=day_to)
+    if not row:
+        raise HTTPException(404, "Банкомат не найден")
+    return row
 
 
 class AtmStatusExportRequest(BaseModel):

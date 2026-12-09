@@ -55,6 +55,26 @@ function atmHasUsd(atm) {
   return cass.some(c => String(c.currency || '').toUpperCase() === 'USD');
 }
 
+function _normSearch(s) {
+  // «76-62100450» va «7662100450» / «76 62100450» bir xil topilsin
+  return String(s || '').toLowerCase().replace(/[\s\-_/]/g, '');
+}
+
+function atmMatchesSearch(atm, rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return true;
+  const qn = _normSearch(q);
+  const fields = [
+    atm.name, atm.id, atm.serial, atm.liveTid, atm.atmNumber,
+    atm.address, atm.region, atm.bank,
+  ];
+  return fields.some((v) => {
+    const s = String(v || '').toLowerCase();
+    if (!s) return false;
+    return s.includes(q) || _normSearch(s).includes(qn);
+  });
+}
+
 function getFilteredATMs() {
   return ATM_META.filter(atm => {
     // 1. Filter by region/ATMs selected in modal if active
@@ -71,15 +91,9 @@ function getFilteredATMs() {
     // 2b. Только валютные (USD) ATM
     if (currencyOnlyFilter && !atmHasUsd(atm)) return false;
 
-    // 3. Filter by search input query if typed
-    if (currentSearchQuery) {
-      const q = currentSearchQuery.toLowerCase();
-      const name = (atm.name || "").toLowerCase();
-      const addr = (atm.address || "").toLowerCase();
-      const reg = (atm.region || "").toLowerCase();
-      const bank = (atm.bank || "").toLowerCase();
-
-      return name.includes(q) || addr.includes(q) || reg.includes(q) || bank.includes(q);
+    // 3. Поиск: регион, адрес, филиал, TID, серийный номер
+    if (currentSearchQuery && !atmMatchesSearch(atm, currentSearchQuery)) {
+      return false;
     }
 
     return true;
@@ -278,7 +292,7 @@ function onRegionChange() {
     item.innerHTML = `
       <input type="checkbox" id="modal-atm-${atm.id}" value="${atm.id}" ${isChecked ? 'checked' : ''} onchange="updateModalAtmCount()">
       <div class="modal-atm-details">
-        <span class="modal-atm-name">${atmLink(atm.name, {terminal: atm.id})} (${atm.bank})</span>
+        <span class="modal-atm-name">${atmLink(atm.name, {terminal: atm.id})} (${atm.bank}${atm.serial ? `, S/N ${atm.serial}` : ''})</span>
         <span class="modal-atm-address">${atm.address || 'Адрес не указан'}</span>
       </div>
     `;
@@ -1944,6 +1958,8 @@ async function loadAtmsFromDb() {
           // (даже когда найден только по координатам, а не по terminal_id).
           // Иначе — как раньше, локальный номер из реестра.
           name:            a.live_tid || a.atm_number || a.terminal_id,
+          atmNumber:       a.atm_number || null,
+          serial:          a.serial || null,
           bank:            a.branch || 'SQB',
           address:         a.address || 'Адрес не указан',
           lat:             a.lat,
@@ -2219,7 +2235,7 @@ function renderList() {
       <div class="atm-card-top">
         <div>
           <div class="atm-card-name">${atmLink(atm.name, {terminal: atm.id})}</div>
-          <div class="atm-card-bank">${atm.bank}</div>
+          <div class="atm-card-bank">${atm.bank}${atm.serial ? ` · S/N ${atm.serial}` : ''}</div>
         </div>
         <div class="status-dot dot-${st.status}"></div>
       </div>

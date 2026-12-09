@@ -181,6 +181,10 @@
     .pane .card + .card { margin-top: 16px; }
     @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
     .day-pick { font: inherit; font-weight: 650; border: 1px solid var(--border-strong); border-radius: 999px; padding: 6px 12px; background: var(--surface-2); color: var(--text); }
+    .income-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+    .income-tools .range { display: none; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .income-tools .range.on { display: inline-flex; }
+    .income-tools .range label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -752,10 +756,188 @@
     return out;
   }
 
+  // Доход: периоды Месяц / 3 мес / Год / один день.
+  let incomeMode = 'month'; // month | q3 | year | day
+  let incomeDay = '';
+
+  function incomeAllDaily(d) {
+    return ((d.income && d.income.daily) || []).slice().sort((a, b) => String(a.day).localeCompare(String(b.day)));
+  }
+
+  function incomeBounds(d) {
+    const all = incomeAllDaily(d);
+    const asOf = (d.income && d.income.as_of) || (all.length ? all[all.length - 1].day : null);
+    const dataFrom = (d.income && d.income.data_from) || (all.length ? all[0].day : null);
+    return { all, asOf, dataFrom };
+  }
+
+  function incomeWindow(d) {
+    const { all, asOf, dataFrom } = incomeBounds(d);
+    if (!asOf || !all.length) return { rows: [], from: null, to: null, label: 'нет данных' };
+    const end = asOf.slice(0, 10);
+    const shift = (iso, daysBack) => {
+      const t = new Date(iso + 'T12:00:00');
+      t.setDate(t.getDate() - daysBack);
+      const y = t.getFullYear(), m = String(t.getMonth() + 1).padStart(2, '0'), day = String(t.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    let from = dataFrom, to = end;
+    if (incomeMode === 'month') from = shift(end, 29);
+    else if (incomeMode === 'q3') from = shift(end, 91);
+    else if (incomeMode === 'year') from = shift(end, 365);
+    else if (incomeMode === 'day' && incomeDay) {
+      from = to = incomeDay;
+    }
+    if (dataFrom && from < dataFrom) from = dataFrom;
+    if (to > end) to = end;
+    if (from > to) { const x = from; from = to; to = x; }
+    const rows = all.filter((r) => r.day >= from && r.day <= to);
+    const labels = { month: 'Месяц', q3: '3 месяца', year: 'Год', day: 'День' };
+    return { rows, from, to, label: labels[incomeMode] || incomeMode };
+  }
+
+  function incomePeriodSum(rows) {
+    const withdrawn = rows.reduce((s, r) => s + (r.withdrawn || 0), 0);
+    const income = rows.reduce((s, r) => s + (r.income || 0), 0);
+    return { withdrawn, income };
+  }
+
+  function incomeHintText(win) {
+    if (!win.from) return '';
+    if (incomeMode === 'day' || win.from === win.to) return ruDay(win.from);
+    return `${ruDay(win.from)} — ${ruDay(win.to)} · ${win.rows.length} дн.`;
+  }
+
+  function renderIncomeKpis(d, win) {
+    const inc = d.income;
+    const sum = incomePeriodSum(win.rows);
+    const asOf = inc.as_of ? ruDay(inc.as_of) : '—';
+    const expenseVal = (v) => (v == null ? '—' : money(v));
+    return `
+      <div class="mini"><div class="v" style="color:var(--good)">${money(sum.income)}</div><div class="l">Доход · ${esc(win.label)} · выдача ${mln(sum.withdrawn)}</div></div>
+      <div class="mini"><div class="v" style="color:var(--good)">${money(inc.income_day)}</div><div class="l">Доход за день (${asOf}) · выдача ${mln(inc.withdrawn_day)}</div></div>
+      <div class="mini"><div class="v" style="color:var(--good)">${money(inc.income_month)}</div><div class="l">Доход за календарный месяц · выдача ${mln(inc.withdrawn_month)}</div></div>
+      <div class="mini"><div class="v" style="color:var(--good)">${money(inc.income_year != null ? inc.income_year : inc.income_total)}</div><div class="l">Доход за год (доступно) · выдача ${mln(inc.withdrawn_year != null ? inc.withdrawn_year : inc.withdrawn_total)}</div></div>
+      <div class="mini"><div class="v" style="color:var(--good)">${money(inc.income_total)}</div><div class="l">Доход всего в базе · выдача ${mln(inc.withdrawn_total)}</div></div>
+      <div class="mini"><div class="v" style="color:var(--muted)">${expenseVal(inc.expense_total)}</div><div class="l">Расход (скоро)</div></div>`;
+  }
+
+  function renderIncome(d) {
+    const inc = d.income;
+    if (!inc) {
+      return `<section class="card" id="income-card">${head('coins', 'Доход и расход', 'green')}
+        <p class="hint">Нет данных для расчёта дохода по этому банкомату.</p></section>`;
+    }
+    const pct = inc.income_pct ?? 1;
+    const asOf = inc.as_of ? ruDay(inc.as_of) : '—';
+    const { all, dataFrom, asOf: asOfIso } = incomeBounds(d);
+    const minDay = dataFrom || (all[0] && all[0].day) || '';
+    const maxDay = asOfIso || (all.length ? all[all.length - 1].day : '');
+    if (!incomeDay) incomeDay = maxDay || minDay;
+    const win = incomeWindow(d);
+    return `<section class="card" id="income-card">
+      <div class="head-row">${head('coins', 'Доход и расход', 'green')}<span class="spacer"></span>
+        <span class="hint">${esc(inc.formula || `доход = выдача × ${pct}%`)} · на ${asOf}</span></div>
+      <div class="income-tools">
+        <div class="seg" id="income-mode">
+          <button type="button" data-inc="month" class="${incomeMode === 'month' ? 'on' : ''}">${icon('calendar-days')} Месяц</button>
+          <button type="button" data-inc="q3" class="${incomeMode === 'q3' ? 'on' : ''}">${icon('calendar-range')} 3 месяца</button>
+          <button type="button" data-inc="year" class="${incomeMode === 'year' ? 'on' : ''}">${icon('calendar')} Год</button>
+          <button type="button" data-inc="day" class="${incomeMode === 'day' ? 'on' : ''}">${icon('calendar-search')} День</button>
+        </div>
+        <div class="range ${incomeMode === 'day' ? 'on' : ''}" id="income-range">
+          <label>дата</label><input type="date" class="day-pick" id="income-day" value="${esc(incomeDay)}" min="${esc(minDay)}" max="${esc(maxDay)}" />
+        </div>
+        <span class="hint" id="income-period-hint">${incomeHintText(win)}</span>
+      </div>
+      <div class="mini-kpis" id="income-kpis">${renderIncomeKpis(d, win)}</div>
+      <p class="hint" style="margin:0 0 10px">${esc(inc.expense_note || 'Раздел «Расход» зарезервирован — статьи затрат ещё не подключены.')}</p>
+      ${win.rows.length || all.length ? `<div class="legend"><span><i style="background:#16a34a"></i>Доход за день</span><span><i style="background:#0f172a"></i>Средняя за 7 дней</span></div>
+      <div class="line-chart" id="chart-income"></div>` : '<p class="hint">Дневного ряда пока нет.</p>'}
+    </section>`;
+  }
+
+  function drawIncome(d) {
+    const host = document.getElementById('chart-income');
+    if (!host) return;
+    const win = incomeWindow(d);
+    const t = win.rows;
+    const hint = document.getElementById('income-period-hint');
+    if (hint) hint.textContent = incomeHintText(win);
+    const kpis = document.getElementById('income-kpis');
+    if (kpis && d.income) kpis.innerHTML = renderIncomeKpis(d, win);
+    if (!t.length) {
+      host.innerHTML = '<p class="hint" style="padding:12px 0">В выбранном периоде нет дней с оборотом.</p>';
+      return;
+    }
+    const W = Math.max(320, host.clientWidth), H = 200;
+    const M = { top: 14, right: 16, bottom: 24, left: 52 };
+    const iw = W - M.left - M.right, ih = H - M.top - M.bottom;
+    const max = Math.max(1, ...t.map((r) => r.income || 0));
+    const step = Math.pow(10, Math.floor(Math.log10(max)));
+    const nice = [1, 2, 2.5, 5, 10].map((k) => k * step).find((v) => v >= max) || max;
+    const bw = iw / t.length;
+    const y = (v) => M.top + ih - (v / nice) * ih;
+    const ma = t.map((_, i) => { const w = t.slice(Math.max(0, i - 6), i + 1); return w.reduce((a, r) => a + (r.income || 0), 0) / w.length; });
+    const axis = (v) => v >= 1e6 ? (v / 1e6).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' млн'
+      : v >= 1e3 ? (v / 1e3).toLocaleString('ru-RU', { maximumFractionDigits: 0 }) + ' тыс' : v.toLocaleString('ru-RU');
+    const grid = [0, .25, .5, .75, 1].map((k) => { const yy = y(nice * k).toFixed(1); return `<line x1="${M.left}" x2="${W - M.right}" y1="${yy}" y2="${yy}" stroke="${k ? 'var(--grid)' : 'var(--border-strong)'}"/><text x="${M.left - 8}" y="${+yy + 4}" text-anchor="end">${axis(nice * k)}</text>`; }).join('');
+    const bars = t.map((r, i) => { const v = r.income || 0, h = Math.max(v > 0 ? 1.5 : 0, (v / nice) * ih);
+      const wd = new Date(r.day + 'T00:00:00').getDay(); const weekend = wd === 0 || wd === 6;
+      return `<rect x="${(M.left + i * bw + bw * .12).toFixed(1)}" y="${(M.top + ih - h).toFixed(1)}" width="${Math.max(1, bw * .76).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw * .3).toFixed(1)}" fill="${weekend ? '#86efac' : '#16a34a'}"/>`; }).join('');
+    const line = ma.map((v, i) => `${i ? 'L' : 'M'}${(M.left + i * bw + bw / 2).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+    const every = Math.max(1, Math.ceil(t.length / Math.max(3, Math.floor(iw / 70))));
+    const xs = t.map((r, i) => (i % every === 0 ? `<text x="${(M.left + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${axisLabel(r.day)}</text>` : '')).join('');
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Доход по дням">${grid}${bars}
+      <path d="${line}" fill="none" stroke="#0f172a" stroke-width="2" stroke-linejoin="round" opacity=".8"/>${xs}
+      <rect class="hl" y="${M.top}" height="${ih}" fill="rgba(22,163,74,.08)" visibility="hidden"/></svg>`;
+    const svg = host.querySelector('svg'), hl = svg.querySelector('.hl'), tip = document.getElementById('tip');
+    svg.addEventListener('pointermove', (e) => {
+      const rect = svg.getBoundingClientRect();
+      const i = Math.max(0, Math.min(t.length - 1, Math.floor(((e.clientX - rect.left) * (W / rect.width) - M.left) / bw)));
+      const r = t[i];
+      hl.setAttribute('x', (M.left + i * bw).toFixed(1)); hl.setAttribute('width', bw.toFixed(1)); hl.setAttribute('visibility', 'visible');
+      const wd = new Date(r.day + 'T00:00:00').toLocaleDateString('ru-RU', { weekday: 'short' });
+      tip.innerHTML = `<b>${ruDay(r.day)}, ${wd}</b><br>Доход: ${money(r.income)}<br>Выдано: ${money(r.withdrawn)} · 1%<br>Расход: —<br><span style="opacity:.75">Средняя за 7 дн.: ${money(ma[i])}</span>`;
+      tip.style.display = 'block';
+      tip.style.left = Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8)) + 'px';
+      tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+    });
+    svg.addEventListener('pointerleave', () => { tip.style.display = 'none'; hl.setAttribute('visibility', 'hidden'); });
+  }
+
+  function bindIncomeControls(d) {
+    const box = document.getElementById('income-mode');
+    const range = document.getElementById('income-range');
+    if (box && !box.dataset.bound) {
+      box.dataset.bound = '1';
+      box.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-inc]');
+        if (!btn) return;
+        incomeMode = btn.dataset.inc;
+        box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.inc === incomeMode));
+        if (range) range.classList.toggle('on', incomeMode === 'day');
+        drawIncome(d);
+        paintIcons();
+      });
+    }
+    const dayEl = document.getElementById('income-day');
+    if (dayEl && !dayEl.dataset.bound) {
+      dayEl.dataset.bound = '1';
+      dayEl.addEventListener('change', () => {
+        incomeDay = dayEl.value;
+        incomeMode = 'day';
+        if (box) box.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.inc === 'day'));
+        if (range) range.classList.add('on');
+        drawIncome(d);
+      });
+    }
+  }
+
   // Оборот за 3 месяца: столбцы по дням + средняя за 7 дней.
   function renderTurnover(d) {
     const t = d.turnover_daily || [];
-    if (!t.length) return `<section class="card">${head('bar-chart-3', 'Оборот за 3 месяца', 'amber')}<p class="hint">BTech ещё не отдал оборот этого банкомата.</p></section>`;
+    if (!t.length) return '';
     const total = t.reduce((a, r) => a + (r.dispensed || 0), 0);
     const active = t.filter((r) => r.dispensed > 0);
     const peak = t.reduce((p, r) => ((r.dispensed || 0) > (p.dispensed || 0) ? r : p), t[0]);
@@ -1004,12 +1186,15 @@
       const d = await fetchJson(`${API}/card?${key}=${encodeURIComponent(query.get(key))}`);
       document.title = 'Банкомат ' + (d.atm.tid || d.atm.id);
       root.innerHTML = renderDuplicates(d) + renderHero(d)
+        + renderIncome(d)
         + renderHistoryCharts(d)
         + renderTurnover(d)
         + `<div class="trio">${renderCash(d)}${renderDevices(d)}${renderLocation(d)}</div>`
         + renderMore(d);
       wire(d);
       drawHistory(d);
+      drawIncome(d);
+      bindIncomeControls(d);
       drawTurnover(d);
       paintIcons();
       document.getElementById('reload').addEventListener('click', () => location.reload());
@@ -1051,7 +1236,7 @@
       };
       bindChartControls();
       let resizeTimer;
-      addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawHistory(d); drawTurnover(d); }, 150); });
+      addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawHistory(d); drawIncome(d); drawTurnover(d); }, 150); });
     } catch (e) {
       root.innerHTML = `<div id="error">${esc(e.message)}</div>`;
     }

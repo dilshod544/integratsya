@@ -82,6 +82,7 @@
       status: 'atm_analytics',
       forecast: 'atm_analytics',
       withdrawals: 'atm_analytics',
+      income: 'atm_analytics',
       over400: 'atm_analytics',
       encash: 'atm_analytics',
       abc: 'atm_analytics',

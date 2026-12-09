@@ -184,6 +184,20 @@
     .cass span.EMPTY, .cass span.INOP, .cass span.MISSING { border-color: #fecaca; background: #fef2f2; color: #991b1b; }
 
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+    .toolbar .seg {
+      display: inline-flex; gap: 3px; padding: 3px; background: #eef2f7; border: 1px solid var(--border);
+      border-radius: 999px; flex-wrap: wrap;
+    }
+    .toolbar .seg button {
+      font: inherit; font-weight: 700; border: 0; background: transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 999px; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .toolbar .seg button:hover { color: var(--text); background: rgba(255,255,255,.7); }
+    .toolbar .seg button.on {
+      background: #fff; color: var(--primary);
+      box-shadow: 0 1px 2px rgba(15,23,42,.08), 0 4px 10px -6px rgba(29,78,216,.45);
+    }
     .toolbar input, .toolbar select {
       padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border); font-size: 12px; background: #fff;
       color: var(--text); outline: none; min-width: 0;
@@ -425,7 +439,7 @@
       <button class="section-tab" data-tab="forecast" onclick="switchTab('forecast')"><i data-lucide="brain-circuit" class="icon-inline"></i> Прогноз снятий</button>
       <button class="section-tab" data-tab="kassa" onclick="switchTab('kassa')"><i data-lucide="wallet" class="icon-inline"></i> Касса филиалов</button>
       <button class="section-tab" data-tab="vash" onclick="switchTab('vash')"><i data-lucide="arrow-left-right" class="icon-inline"></i> ВАШ</button>
-      <button class="section-tab" data-tab="over400" onclick="switchTab('over400')"><i data-lucide="piggy-bank" class="icon-inline"></i> Свыше 400 млн</button>
+      <button class="section-tab" data-tab="income" onclick="switchTab('income')"><i data-lucide="coins" class="icon-inline"></i> Доход</button>
       <button class="section-tab" data-tab="encash" onclick="switchTab('encash')"><i data-lucide="truck" class="icon-inline"></i> Инкассации</button>
       <button class="section-tab" data-tab="abc" onclick="switchTab('abc')"><i data-lucide="bar-chart-3" class="icon-inline"></i> Категории ABC</button>
       <button class="section-tab" data-tab="efficiency" style="margin-left:auto" onclick="switchTab('efficiency')"><i data-lucide="scale" class="icon-inline"></i> Аналитика ATM</button>
@@ -623,43 +637,54 @@
       </div>
     </section>
 
-    <!-- ── Банкоматы, где больше 400 млн ── -->
-    <section id="tab-over400" class="tab-panel">
-      <div class="stats-bar" id="o4-kpis"></div>
+    <!-- ── Доход со снятий (день / месяц / всего) ── -->
+    <section id="tab-income" class="tab-panel">
+      <div class="stats-bar" id="inc-kpis"></div>
+      <p class="pager-info" id="inc-formula" style="margin:10px 2px 0"></p>
       <div class="grid-2" style="margin-top:16px">
         <div class="panel">
           <div class="panel-head"><i data-lucide="map-pinned" class="icon-inline"></i><h2>По регионам</h2><div class="spacer"></div><span class="pager-info">клик — фильтр таблицы</span></div>
-          <div class="panel-body" id="o4-regions"></div>
+          <div class="panel-body" id="inc-regions"></div>
         </div>
         <div class="panel">
-          <div class="panel-head"><i data-lucide="layers" class="icon-inline"></i><h2>По размеру остатка</h2><div class="spacer"></div><span class="pager-info">клик — фильтр таблицы</span></div>
-          <div class="panel-body" id="o4-bands"></div>
+          <div class="panel-head"><i data-lucide="wallet" class="icon-inline"></i><h2>Расход</h2><div class="spacer"></div><span class="pager-info">зарезервировано</span></div>
+          <div class="panel-body" id="inc-expense">
+            <div class="empty" style="padding:12px 4px;line-height:1.5">Статьи затрат по банкоматам пока не подключены.<br>Раздел готов — данные появятся после импорта.</div>
+          </div>
         </div>
       </div>
-      <div class="panel" id="o4-panel" style="margin-top:16px">
+      <div class="panel" id="inc-panel" style="margin-top:16px">
         <div class="panel-head">
-          <i data-lucide="piggy-bank" class="icon-inline"></i><h2 id="o4-title">Банкоматы свыше 400 млн</h2>
+          <i data-lucide="coins" class="icon-inline"></i><h2 id="inc-title">Доход по банкоматам</h2>
           <div class="spacer"></div>
-          <button class="btn" id="o4-reset" style="display:none" onclick="resetO4Filters()">Сбросить фильтры</button>
+          <button class="btn" id="inc-reset" style="display:none" onclick="resetIncFilters()">Сбросить фильтры</button>
         </div>
         <div class="toolbar">
-          <input id="o4-search" type="search" placeholder="Поиск: TID, адрес, филиал..." oninput="o4Page = 1; renderOver400()" />
-          <select id="o4-region" onchange="o4Page = 1; renderOver400()"><option value="">Все регионы</option></select>
-          <button type="button" class="btn" id="o4-export-btn" onclick="exportOver400Excel()" title="Скачать текущую выборку в Excel">
+          <div class="seg" id="inc-op-filter" style="flex:0 0 auto">
+            <button type="button" class="on" data-op="all" onclick="setIncOp('all')"><i data-lucide="list" class="icon-inline"></i> Все</button>
+            <button type="button" data-op="working" onclick="setIncOp('working')"><i data-lucide="shield-check" class="icon-inline"></i> Работают</button>
+            <button type="button" data-op="no_turnover" onclick="setIncOp('no_turnover')"><i data-lucide="circle-off" class="icon-inline"></i> Без оборота</button>
+          </div>
+          <input id="inc-search" type="search" placeholder="Поиск: TID, адрес, филиал..." oninput="incPage = 1; renderIncome()" />
+          <select id="inc-region" onchange="incPage = 1; renderIncome()"><option value="">Все регионы</option></select>
+          <button type="button" class="btn" id="inc-export-btn" onclick="exportIncomeExcel()" title="Скачать текущую выборку в Excel">
             <i data-lucide="file-spreadsheet" class="icon-inline"></i> Excel
           </button>
-          <span class="pager-info" id="o4-count"></span>
+          <span class="pager-info" id="inc-count"></span>
         </div>
         <div class="table-wrap">
           <table class="data">
             <thead><tr>
-              <th>Банкомат</th><th>Состояние</th><th class="num">Наличные</th><th class="num">Сверх 400 млн</th>
-              <th>Кассеты (номинал × купюр)</th><th>Последнее снятие</th><th class="num">Снимают за сутки</th>
+              <th>Банкомат</th><th>Состояние</th>
+              <th class="num">Выдано · день</th><th class="num">Доход · день</th>
+              <th class="num">Выдано · месяц</th><th class="num">Доход · месяц</th>
+              <th class="num">Выдано · всего</th><th class="num">Доход · всего</th>
+              <th class="num">Расход</th>
             </tr></thead>
-            <tbody id="o4-body"><tr><td colspan="7" class="empty">Загрузка...</td></tr></tbody>
+            <tbody id="inc-body"><tr><td colspan="9" class="empty">Загрузка...</td></tr></tbody>
           </table>
         </div>
-        <div class="pagination" id="o4-pager"></div>
+        <div class="pagination" id="inc-pager"></div>
       </div>
     </section>
 
@@ -1151,6 +1176,7 @@
       if (tab === 'efficiency' && !efData) loadEfficiency();
       if (tab === 'encash' && !enData) loadEncash();
       if (tab === 'abc' && !abcData) loadAbc();
+      if (tab === 'income' && !incomeData) loadIncome();
       if (tab === 'forecast' && refillData) setTimeout(drawTrips, 0);
       history.replaceState(null, '', tab === 'status' ? location.pathname : '#' + tab);
       icons();
@@ -1169,7 +1195,6 @@
       renderSummaries();
       renderRegions();
       renderAtmTable();
-      renderOver400();
       icons();
     }
 
@@ -1631,84 +1656,30 @@
       if (scroll) document.getElementById('detail-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
-    // ── Свыше 400 млн: остаток наличных по последнему опросу BTech ──
-    const O4_LIMIT = 400e6;
-    const O4_BANDS = [
-      { label: '400–500 млн', min: 400e6, max: 500e6 },
-      { label: '500–600 млн', min: 500e6, max: 600e6 },
-      { label: '600–700 млн', min: 600e6, max: 700e6 },
-      { label: 'Свыше 700 млн', min: 700e6, max: Infinity },
-    ];
-    let o4Page = 1, o4Band = -1;
-
-    // Аномальный остаток BTech (тестовые/неверно настроенные ATM) в выборку не берём
-    const o4All = () => (statusData?.atms || []).filter(a => a.cash !== 'anomaly' && a.balance > O4_LIMIT);
-    const o4InBand = (a, i) => i < 0 || (a.balance > O4_BANDS[i].min && a.balance <= O4_BANDS[i].max);
-
-    function o4Rows({ region = true, band = true } = {}) {
-      const q = document.getElementById('o4-search').value.trim().toLowerCase();
-      const reg = document.getElementById('o4-region').value;
-      return o4All().filter(a =>
-        (!region || !reg || regionOf(a) === reg) &&
-        (!band || o4InBand(a, o4Band)) &&
-        (!q || [a.tid, a.address, a.place, a.branch, a.region, a.registry_terminal_id, a.serial].some(v => String(v || '').toLowerCase().includes(q)))
-      ).sort((x, y) => y.balance - x.balance);
+    // ── Доход со снятий: 1% от выдачи UZS (день / месяц / всего) ──
+    let incomeData = null, incPage = 1, incOp = 'all'; // all | working | no_turnover
+    const INC_OP = {
+      working: { label: 'Работает', cls: 'success' },
+      busy: { label: 'Занят клиентом', cls: 'purple' },
+      out_of_service: { label: 'Не работает', cls: 'warning' },
+      offline: { label: 'Офлайн', cls: 'danger' },
+      no_data: { label: 'Нет свежих данных', cls: 'slate' },
+    };
+    function incomeMoney(v) {
+      if (v === null || v === undefined) return '—';
+      const n = Number(v);
+      if (!Number.isFinite(n)) return '—';
+      if (Math.abs(n) >= 10e6) return money(n);
+      if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(2).replace('.', ',') + ' млн';
+      return num(Math.round(n));
     }
-
-    function renderOver400() {
-      if (!statusData) return;
-      const all = o4All();
-      const sum = rows => rows.reduce((s, a) => s + a.balance, 0);
-      const excess = rows => rows.reduce((s, a) => s + a.balance - O4_LIMIT, 0);
-      const netCash = statusData.summary.total_cash || 0;
-      const total = statusData.atms.length;
-      const working = all.filter(a => a.operational === 'working' || a.operational === 'busy').length;
-
-      document.getElementById('o4-kpis').innerHTML = [
-        { label: 'Банкоматов свыше 400 млн', value: num(all.length), icon: 'piggy-bank', tone: 'warning',
-          hint: total ? `${Math.round(all.length / total * 100)}% сети · опрос BTech ${ago(statusData.latest_poll_at)}` : 'нет данных BTech' },
-        { label: 'Наличных в них', value: money(sum(all)) + ' сум', icon: 'wallet',
-          hint: netCash ? `${Math.round(sum(all) / netCash * 100)}% всех наличных сети` : '' },
-        { label: 'Сверх 400 млн', value: money(excess(all)) + ' сум', icon: 'arrow-up-from-line', tone: 'danger',
-          hint: 'сумма превышения по всем банкоматам' },
-        { label: 'Средний остаток', value: all.length ? money(sum(all) / all.length) + ' сум' : '—', icon: 'scale',
-          hint: all.length ? `максимум: ${money(Math.max(...all.map(a => a.balance)))}` : '' },
-        { label: 'Работают', value: num(working), icon: 'shield-check', tone: 'success',
-          hint: `не работают / нет связи: ${num(all.length - working)}` },
-      ].map(statBox).join('');
-
-      // Регионы и диапазоны считаем с учётом поиска и другого фильтра, но не своего
-      const reg = document.getElementById('o4-region').value;
-      const byRegion = {};
-      o4Rows({ region: false }).forEach(a => {
-        const r = byRegion[regionOf(a)] ||= { count: 0, cash: 0 };
-        r.count++; r.cash += a.balance;
-      });
-      o4SumRows(document.getElementById('o4-regions'), Object.entries(byRegion)
-        .sort((a, b) => b[1].count - a[1].count)
-        .map(([region, r]) => ({ key: region, label: region, value: r.count, active: reg === region,
-          sub: `наличных ${money(r.cash)} · сверх 400 млн ${money(r.cash - r.count * O4_LIMIT)}` })),
-        'pickO4Region', 'var(--warning)');
-
-      const bandRows = o4Rows({ band: false });
-      o4SumRows(document.getElementById('o4-bands'), O4_BANDS.map((b, i) => {
-        const rows = bandRows.filter(a => o4InBand(a, i));
-        return { key: String(i), label: b.label, value: rows.length, active: o4Band === i,
-          sub: rows.length ? `наличных ${money(sum(rows))}` : '' };
-      }), 'pickO4Band', 'var(--danger)');
-
-      renderRegionOptions('o4-region', all);
-      renderOver400Table();
-    }
-
-    function o4SumRows(el, rows, onPick, color) {
-      const max = Math.max(1, ...rows.map(r => r.value));
-      el.innerHTML = rows.length ? rows.map(r => `
-        <button type="button" class="sum-row ${r.active ? 'active' : ''}" data-key="${esc(r.key)}" onclick="${onPick}(this.dataset.key)">
-          <div class="sum-line"><span class="lbl">${esc(r.label)}</span><span class="val">${num(r.value)}<small>ATM</small></span></div>
-          <div class="sum-track"><div style="width:${r.value ? Math.max(2, r.value / max * 100) : 0}%;background:${color}"></div></div>
-          ${r.sub ? `<div class="sum-sub">${r.sub}</div>` : ''}
-        </button>`).join('') : '<div class="empty" style="padding:4px 0">Нет</div>';
+    function incOpCell(a) {
+      const op = a.operational || 'no_data';
+      const meta = INC_OP[op] || { label: a.operational_label || op, cls: 'slate' };
+      const turn = a.has_turnover
+        ? ''
+        : ` <span class="pill slate plain" title="Нет истории выдач BTech">без оборота</span>`;
+      return `<span class="pill ${meta.cls}">${esc(meta.label)}</span>${turn}`;
     }
 
     function renderRegionOptions(selectId, rows) {
@@ -1720,61 +1691,205 @@
       sel.value = regions.includes(cur) ? cur : '';
     }
 
-    function renderOver400Table() {
-      if (!statusData) return;
-      const rows = o4Rows();
-      const reg = document.getElementById('o4-region').value;
-      const parts = [reg, o4Band >= 0 ? O4_BANDS[o4Band].label : ''].filter(Boolean);
-      document.getElementById('o4-title').textContent = `Банкоматы свыше 400 млн — ${num(rows.length)}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
-      document.getElementById('o4-reset').style.display = parts.length ? 'inline-flex' : 'none';
-      document.getElementById('o4-count').textContent = `показано ${rows.length} из ${o4All().length}`;
-      document.getElementById('o4-export-btn').disabled = !rows.length;
+    function incSumRows(el, rows, onPick, color) {
+      const max = Math.max(1, ...rows.map(r => r.value));
+      el.innerHTML = rows.length ? rows.map(r => `
+        <button type="button" class="sum-row ${r.active ? 'active' : ''}" data-key="${esc(r.key)}" onclick="${onPick}(this.dataset.key)">
+          <div class="sum-line"><span class="lbl">${esc(r.label)}</span><span class="val">${num(r.count)}<small>ATM</small></span></div>
+          <div class="sum-track"><div style="width:${r.value ? Math.max(2, r.value / max * 100) : 0}%;background:${color}"></div></div>
+          ${r.sub ? `<div class="sum-sub">${r.sub}</div>` : ''}
+        </button>`).join('') : '<div class="empty" style="padding:4px 0">Нет</div>';
+    }
+
+    async function loadIncome() {
+      const body = document.getElementById('inc-body');
+      try {
+        incomeData = await getJson('/api/analytics/atm-income');
+      } catch (e) {
+        body.innerHTML = `<tr><td colspan="9" class="empty">Ошибка загрузки: ${esc(e.message)}</td></tr>`;
+        return;
+      }
+      renderIncome();
+    }
+
+    function setIncOp(op) {
+      incOp = (op === 'working' || op === 'no_turnover') ? op : 'all';
+      document.querySelectorAll('#inc-op-filter [data-op]').forEach(b => b.classList.toggle('on', b.dataset.op === incOp));
+      incPage = 1;
+      renderIncome();
+    }
+
+    function incRows({ region = true, op = true } = {}) {
+      const q = document.getElementById('inc-search').value.trim().toLowerCase();
+      const reg = document.getElementById('inc-region').value;
+      return (incomeData?.atms || []).filter(a => {
+        if (op) {
+          if (incOp === 'working' && !a.is_working) return false;
+          if (incOp === 'no_turnover' && a.has_turnover) return false;
+        }
+        if (region && reg && regionOf(a) !== reg) return false;
+        if (q && ![a.tid, a.address, a.place, a.branch, a.region, a.registry_terminal_id, a.serial].some(v => String(v || '').toLowerCase().includes(q))) return false;
+        return true;
+      });
+    }
+
+    function renderIncome() {
+      if (!incomeData) return;
+      const s = incomeData.summary || {};
+      const all = incomeData.atms || [];
+      const asOf = incomeData.as_of
+        ? new Date(incomeData.as_of + 'T00:00:00').toLocaleDateString('ru-RU')
+        : '—';
+      const pct = incomeData.income_pct ?? 1;
+      const workingN = s.working != null ? s.working : all.filter(a => a.is_working).length;
+      const noTurnN = s.no_turnover != null ? s.no_turnover : all.filter(a => !a.has_turnover).length;
+      const withTurnN = s.with_turnover != null ? s.with_turnover : all.filter(a => a.has_turnover).length;
+
+      document.getElementById('inc-kpis').innerHTML = [
+        { label: 'Доход за день', value: incomeMoney(s.income_day) + ' сум', icon: 'sun', tone: 'success',
+          hint: `выдано ${money(s.withdrawn_day)} · на ${asOf}` },
+        { label: 'Доход за месяц', value: incomeMoney(s.income_month) + ' сум', icon: 'calendar',
+          hint: `с ${incomeData.month_start ? new Date(incomeData.month_start + 'T00:00:00').toLocaleDateString('ru-RU') : '—'} · выдано ${money(s.withdrawn_month)}` },
+        { label: 'Доход всего', value: incomeMoney(s.income_total) + ' сум', icon: 'coins', tone: 'success',
+          hint: `накопительно · выдано ${money(s.withdrawn_total)}` },
+        { label: 'Все банкоматы', value: num(s.atms || all.length), icon: 'list',
+          hint: `с оборотом ${num(withTurnN)} · доля дохода = ${pct}%`,
+          action: "setIncOp('all')", active: incOp === 'all' },
+        { label: 'Работают', value: num(workingN), icon: 'shield-check', tone: 'success',
+          hint: `доход работающих ${incomeMoney(s.income_total_working)}`,
+          action: "setIncOp('working')", active: incOp === 'working' },
+        { label: 'Без оборота', value: num(noTurnN), icon: 'circle-off', tone: 'warning',
+          hint: 'нет истории выдач BTech — доход = 0',
+          action: "setIncOp('no_turnover')", active: incOp === 'no_turnover' },
+      ].map(statBox).join('');
+
+      document.getElementById('inc-formula').textContent =
+        `${incomeData.formula || `доход = выдача × ${pct}%`} · данные на ${asOf}. ${incomeData.expense_note || ''}`;
+
+      document.getElementById('inc-expense').innerHTML =
+        `<div class="empty" style="padding:12px 4px;line-height:1.5">${esc(incomeData.expense_note || 'Расход пока не подключен.')}</div>`;
+
+      const reg = document.getElementById('inc-region').value;
+      const filteredForRegions = incRows({ region: false });
+      const byRegion = {};
+      filteredForRegions.forEach(a => {
+        const key = regionOf(a);
+        const r = byRegion[key] ||= { region: key, atms: 0, income_day: 0, income_month: 0, income_total: 0 };
+        r.atms++;
+        r.income_day += a.income_day;
+        r.income_month += a.income_month;
+        r.income_total += a.income_total;
+      });
+      const rebuilt = Object.values(byRegion).sort((a, b) => b.income_total - a.income_total)
+        .map(r => ({
+          key: r.region, label: r.region, count: r.atms, value: r.income_total, active: reg === r.region,
+          sub: `день ${incomeMoney(r.income_day)} · месяц ${incomeMoney(r.income_month)} · всего ${incomeMoney(r.income_total)}`,
+        }));
+      incSumRows(document.getElementById('inc-regions'), rebuilt, 'pickIncRegion', 'var(--success)');
+
+      renderRegionOptions('inc-region', filteredForRegions.length ? filteredForRegions : all);
+      document.querySelectorAll('#inc-op-filter [data-op]').forEach(b => b.classList.toggle('on', b.dataset.op === incOp));
+      renderIncomeTable();
+    }
+
+    function renderIncomeTable() {
+      if (!incomeData) return;
+      const rows = incRows();
+      const reg = document.getElementById('inc-region').value;
+      const parts = [
+        incOp === 'working' ? 'Работают' : '',
+        incOp === 'no_turnover' ? 'Без оборота' : '',
+        reg,
+      ].filter(Boolean);
+      document.getElementById('inc-title').textContent =
+        `Доход по банкоматам — ${num(rows.length)}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
+      document.getElementById('inc-reset').style.display =
+        parts.length || document.getElementById('inc-search').value.trim() ? 'inline-flex' : 'none';
+      document.getElementById('inc-count').textContent = `показано ${rows.length} из ${(incomeData.atms || []).length}`;
+      document.getElementById('inc-export-btn').disabled = !rows.length;
 
       const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-      o4Page = Math.min(o4Page, pages);
-      document.getElementById('o4-body').innerHTML = rows.slice((o4Page - 1) * PAGE_SIZE, o4Page * PAGE_SIZE).map(a => `<tr>
+      incPage = Math.min(incPage, pages);
+      document.getElementById('inc-body').innerHTML = rows.slice((incPage - 1) * PAGE_SIZE, incPage * PAGE_SIZE).map(a => `<tr>
           <td>${atmCell(a)}</td>
-          <td>${COLS.state.td(a)}</td>
-          <td class="num"><div class="strong">${money(a.balance)}</div><div class="sub">${a.balance_pct != null ? Math.round(a.balance_pct) + '% ёмкости' : ''}</div></td>
-          <td class="num"><span class="strong" style="color:var(--danger)">+${money(a.balance - O4_LIMIT)}</span></td>
-          <td>${cassCell(a)}</td>
-          <td>${timeCell(a.last_cash_out)}</td>
-          <td class="num">${COLS.perDay.td(a)}</td>
+          <td>${incOpCell(a)}</td>
+          <td class="num"><div class="strong">${money(a.withdrawn_day)}</div></td>
+          <td class="num"><div class="strong" style="color:var(--success)">${incomeMoney(a.income_day)}</div></td>
+          <td class="num"><div class="strong">${money(a.withdrawn_month)}</div></td>
+          <td class="num"><div class="strong" style="color:var(--success)">${incomeMoney(a.income_month)}</div></td>
+          <td class="num"><div class="strong">${money(a.withdrawn_total)}</div></td>
+          <td class="num"><div class="strong" style="color:var(--success)">${incomeMoney(a.income_total)}</div></td>
+          <td class="num"><span class="sub">—</span></td>
         </tr>`).join('')
-        || `<tr><td colspan="7" class="empty">${statusData.atms.length ? 'Нет банкоматов с остатком свыше 400 млн' : 'Данных BTech ещё нет: сборщик не запущен или первый опрос не завершён.'}</td></tr>`;
-      renderPager('o4-pager', rows.length, o4Page, pages, 'goO4Page');
+        || `<tr><td colspan="9" class="empty">${(incomeData.atms || []).length ? 'Нет банкоматов по фильтру' : 'Нет данных оборота BTech — доход посчитать нельзя.'}</td></tr>`;
+      renderPager('inc-pager', rows.length, incPage, pages, 'goIncPage');
       icons();
     }
 
-    function goO4Page(p) {
-      o4Page = p;
-      renderOver400Table();
-      document.getElementById('o4-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    function goIncPage(p) {
+      incPage = p;
+      renderIncomeTable();
+      document.getElementById('inc-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-    function pickO4Region(region) {
-      const sel = document.getElementById('o4-region');
+    function pickIncRegion(region) {
+      const sel = document.getElementById('inc-region');
       sel.value = sel.value === region ? '' : region;
-      o4Page = 1;
-      renderOver400();
+      incPage = 1;
+      renderIncome();
     }
-    function pickO4Band(i) {
-      o4Band = o4Band === +i ? -1 : +i;
-      o4Page = 1;
-      renderOver400();
+    function resetIncFilters() {
+      document.getElementById('inc-region').value = '';
+      document.getElementById('inc-search').value = '';
+      setIncOp('all');
     }
-    function resetO4Filters() {
-      document.getElementById('o4-region').value = '';
-      o4Band = -1;
-      o4Page = 1;
-      renderOver400();
-    }
-    function exportOver400Excel() {
-      const reg = document.getElementById('o4-region').value;
-      return exportStatusExcel('o4-export-btn', o4Rows(), {
-        region: reg || null,
-        filter_label: 'Остаток свыше 400 млн' + (o4Band >= 0 ? ' · ' + O4_BANDS[o4Band].label : ''),
-        search: document.getElementById('o4-search').value.trim() || null,
-      });
+    async function exportIncomeExcel() {
+      const rows = incRows();
+      const btn = document.getElementById('inc-export-btn');
+      if (!rows.length) {
+        alert('Нечего выгружать: в текущей выборке нет банкоматов.');
+        return;
+      }
+      btn.disabled = true;
+      const old = btn.innerHTML;
+      btn.innerHTML = '<i data-lucide="loader-circle" class="icon-inline"></i> Excel…';
+      icons();
+      try {
+        const reg = document.getElementById('inc-region').value;
+        const filterLabel = [
+          'Доход со снятий',
+          incOp === 'working' ? 'только работают' : incOp === 'no_turnover' ? 'без оборота' : 'все',
+        ].join(' · ');
+        const r = await fetch(API + '/api/analytics/atm-income/export', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            atm_ids: rows.map(a => a.atm_id),
+            region: reg || null,
+            filter_label: filterLabel,
+            search: document.getElementById('inc-search').value.trim() || null,
+          }),
+        });
+        if (!r.ok) {
+          let detail = `HTTP ${r.status}`;
+          try { detail = (await r.json()).detail || detail; } catch (_) {}
+          throw new Error(detail);
+        }
+        const blob = await r.blob();
+        const cd = r.headers.get('Content-Disposition') || '';
+        const m = /filename="([^"]+)"/.exec(cd);
+        const name = m ? m[1] : 'atm-income.xlsx';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        alert('Не удалось выгрузить Excel: ' + (e.message || e));
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = old;
+        icons();
+      }
     }
 
     // ── Инкассации: выбранный день и предыдущий (циклы BTech) ──
@@ -3470,6 +3585,7 @@
       if (document.getElementById('tab-efficiency').classList.contains('active')) loadEfficiency();
       if (document.getElementById('tab-encash').classList.contains('active')) loadEncash();
       if (document.getElementById('tab-abc').classList.contains('active')) loadAbc();
+      if (document.getElementById('tab-income').classList.contains('active')) loadIncome();
     }
 
     window.selectLedgerBranch = selectLedgerBranch;
@@ -3486,7 +3602,10 @@
     window.renderEfResults = renderEfResults;
 
     icons();
-    if (['forecast', 'efficiency', 'kassa', 'vash', 'over400', 'encash', 'abc'].includes(location.hash.slice(1))) switchTab(location.hash.slice(1));
+    {
+      const hash = location.hash.slice(1) === 'over400' ? 'income' : location.hash.slice(1);
+      if (['forecast', 'efficiency', 'kassa', 'vash', 'income', 'encash', 'abc'].includes(hash)) switchTab(hash);
+    }
     loadForecast().then(loadStatus);
     setInterval(reloadAll, 5 * 60 * 1000);
   </script>
