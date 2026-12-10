@@ -1,0 +1,173 @@
+/* Общий дизайн дашборда (как «План инкассаций»): спокойный светлый фон, скруглённые
+   кнопки и поля, сегментные переключатели, карточки KPI с бегущей окантовкой.
+   Подключается ПОСЛЕДНИМ на странице и поверх её стилей приводит к одному виду
+   кнопки, вкладки, поля, панели и KPI. Вёрстку и JS страниц не трогает. */
+
+:root {
+  --ui-bg: #f4f6fa; --ui-line: #e6eaf1; --ui-line-2: #d6dde8;
+  --ui-text: #0f172a; --ui-muted: #64748b; --ui-faint: #94a3b8;
+  --ui-blue: #2563eb; --ui-blue-soft: #eff4ff;
+  --ui-r: 16px; --ui-pill: 999px;
+  --ui-shadow: 0 1px 2px rgba(15,23,42,.05), 0 4px 14px rgba(15,23,42,.04);
+  /* перекрываем токены страниц, чтобы цвета совпали */
+  --bg: var(--ui-bg); --border: var(--ui-line); --border-strong: var(--ui-line-2);
+  --text: var(--ui-text); --muted: var(--ui-muted);
+  --shadow-sm: 0 1px 2px rgba(15,23,42,.05);
+  --shadow-md: var(--ui-shadow);
+  --shadow-lg: 0 8px 28px rgba(15,23,42,.07);
+}
+
+body {
+  background: var(--ui-bg) !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── Шапка ── */
+header {
+  background: rgba(255,255,255,.92) !important;
+  border-bottom: 1px solid var(--ui-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(12px);
+}
+header h1 { font-weight: 800 !important; letter-spacing: -.02em !important; }
+header .badge { box-shadow: none; font-weight: 600; background: var(--ui-blue-soft); color: #1d4ed8; }
+
+/* ── Кнопки и ссылки навигации: все скруглённые ── */
+.btn, .nav-link, .top-nav a, a.btn, button.btn, .btn-outline, .btn-primary,
+.map-floating-btn, .pill-btn, .bxm-excel-btn {
+  border-radius: var(--ui-pill) !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .1s;
+}
+.btn, .nav-link, .top-nav a, .btn-outline {
+  border: 1px solid var(--ui-line-2);
+  background: #fff;
+  color: #334155;
+  padding: 8px 15px;
+}
+.btn:hover, .nav-link:hover, .top-nav a:hover, .btn-outline:hover {
+  border-color: #b6c4dc !important; color: var(--ui-blue);
+  box-shadow: 0 2px 8px rgba(37,99,235,.08) !important;
+}
+.btn:active, .nav-link:active, .top-nav a:active { transform: scale(.97); }
+.btn.primary, .btn-primary, .pagination .btn.current {
+  background: var(--ui-blue) !important; border-color: var(--ui-blue) !important; color: #fff !important;
+}
+.btn.primary:hover, .btn-primary:hover { background: #1d4ed8 !important; }
+/* навигация в шапке — тихие кнопки без рамки */
+header .nav-link, header .top-nav a { border-color: transparent; background: transparent; color: #475569; }
+header .nav-link:hover, header .top-nav a:hover { background: #f1f5f9; border-color: transparent !important; box-shadow: none !important; }
+
+/* ── Вкладки и переключатели: сегментный «трек» с белой активной кнопкой ── */
+.section-tabs, .chips, .toolbar .seg {
+  display: inline-flex; flex-wrap: wrap; gap: 2px;
+  padding: 4px !important; background: #e9edf4 !important; border: 0 !important;
+  border-radius: var(--ui-pill) !important; box-shadow: none !important;
+}
+.section-tabs { display: flex; width: fit-content; max-width: 100%; }
+.section-tab, .chips button, .toolbar .seg button {
+  border: 0 !important; background: transparent !important; color: #475569 !important;
+  border-radius: var(--ui-pill) !important; font-weight: 600 !important;
+  padding: 8px 16px !important; box-shadow: none !important;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.section-tab:hover, .chips button:hover, .toolbar .seg button:hover { color: var(--ui-text) !important; background: rgba(255,255,255,.55) !important; }
+.section-tab.active, .chips button.on, .toolbar .seg button.on {
+  background: #fff !important; color: var(--ui-text) !important;
+  box-shadow: 0 1px 3px rgba(15,23,42,.12) !important;
+}
+
+/* ── Поля ввода и списки ── */
+input[type=search], input[type=text], input[type=date], input[type=number], select,
+.toolbar input, .toolbar select {
+  border-radius: var(--ui-pill) !important;
+  border: 1px solid var(--ui-line-2) !important;
+  padding: 8px 14px !important;
+  background-color: #fff;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+input[type=search]:focus, input[type=text]:focus, input[type=date]:focus, input[type=number]:focus, select:focus {
+  border-color: #93b4f5 !important; box-shadow: 0 0 0 4px #e0eaff !important;
+}
+input[type=checkbox], input[type=radio] { border-radius: initial !important; padding: 0 !important; }
+
+/* ── Панели ── */
+.panel, .hero, .left-panel, .route-panel, .kpi-group, .modal, .bxm-panel, .bxm-chart-box {
+  border-radius: var(--ui-r) !important;
+  border: 1px solid var(--ui-line) !important;
+  box-shadow: var(--ui-shadow) !important;
+  background: #fff !important;
+  backdrop-filter: none !important;
+}
+.kpi-group { background: rgba(255,255,255,.6) !important; }
+.hero { padding: 18px 22px !important; }
+.hero-title { font-weight: 800 !important; letter-spacing: -.03em !important; }
+.eyebrow { letter-spacing: .02em !important; text-transform: none !important; font-weight: 600 !important; font-size: 12.5px !important; }
+
+/* подписи капсом → обычный регистр, без «крика» */
+.panel-head h2, .panel-header, .stat-label, .cash-kpi .l, .model-item .k, .rs-stat-label,
+table.data th, .en-grid h4 {
+  text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important;
+}
+.panel-head h2 { font-size: 14px !important; color: var(--ui-text) !important; }
+.panel-header { font-size: 13px !important; color: var(--ui-text) !important; }
+.stat-label, .cash-kpi .l { font-size: 12px !important; color: var(--ui-muted) !important; }
+table.data th { font-size: 11.5px !important; color: var(--ui-muted) !important; background: #f8fafc !important; }
+table.data td { border-bottom-color: #eef1f6 !important; }
+table.data tr.clickable:hover td { background: #f8faff !important; }
+.strong, .stat-value, .kpi-value, .cash-kpi .v { font-weight: 800 !important; }
+.pill { font-weight: 600 !important; }
+
+/* ── Бегущая окантовка у карточек KPI ──
+   Рамка — конический градиент под белым фоном карточки, угол анимируется через @property.
+   Без псевдоэлементов: не мешает ::before/::after, которые уже есть у страниц. */
+@property --ui-ang { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+.stat-box, .kpi, .cash-kpi, .bxm-metric {
+  --a1: #93c5fd; --a2: #2563eb;
+  border: 1.5px solid transparent !important;
+  border-radius: var(--ui-r) !important;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    conic-gradient(from var(--ui-ang), var(--ui-line) 0 62%, var(--a1) 80%, var(--a2) 92%, var(--ui-line) 100%) border-box !important;
+  animation: ui-border-spin 7s linear infinite;
+  box-shadow: var(--ui-shadow) !important;
+}
+.stat-box:nth-child(2n), .kpi:nth-child(2n), .cash-kpi:nth-child(2n), .bxm-metric:nth-child(2n) { animation-delay: -2.3s; }
+.stat-box:nth-child(3n), .kpi:nth-child(3n), .cash-kpi:nth-child(3n), .bxm-metric:nth-child(3n) { animation-delay: -4.6s; }
+@keyframes ui-border-spin { to { --ui-ang: 360deg; } }
+.tone-success { --a1: #6ee7b7; --a2: #059669; }
+.tone-warning { --a1: #fcd34d; --a2: #d97706; }
+.tone-danger  { --a1: #fca5a5; --a2: #dc2626; }
+.tone-purple  { --a1: #c4b5fd; --a2: #7c3aed; }
+.tone-slate   { --a1: #cbd5e1; --a2: #475569; }
+.stat-box:not(.static):hover, .kpi:not(.static):hover { transform: translateY(-1px); animation-duration: 2.6s; }
+.stat-box.active, .kpi.active {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--a2) 18%, transparent), var(--ui-shadow) !important;
+  animation-duration: 2.6s;
+}
+.kpi.static { background:
+    linear-gradient(#f8fafc, #f8fafc) padding-box,
+    conic-gradient(from var(--ui-ang), var(--ui-line) 0 62%, var(--a1) 80%, var(--a2) 92%, var(--ui-line) 100%) border-box !important; }
+.kpi.active { background:
+    linear-gradient(#f7faff, #f7faff) padding-box,
+    conic-gradient(from var(--ui-ang), var(--ui-line) 0 62%, var(--a1) 80%, var(--a2) 92%, var(--ui-line) 100%) border-box !important; }
+@media (prefers-reduced-motion: reduce) {
+  .stat-box, .kpi, .cash-kpi, .bxm-metric { animation: none; }
+}
+
+/* ── Карточки списков (карта) и пагинация ── */
+.atm-card { border-radius: 14px !important; box-shadow: none !important; }
+.atm-card:hover { box-shadow: var(--ui-shadow) !important; transform: none !important; }
+.pagination { background: #fff !important; }
+.note.warn { border-radius: 14px !important; }
+
+/* Остальные подписи капсом (карта, в т.ч. вставленные из JS inline-стилем) */
+.route-panel h3, #branch-cash-panel .bcp-label, #branch-cash-panel th, .form-group label,
+.modal-atm-list-title, .legend-title,
+[style*="text-transform:uppercase"], [style*="text-transform: uppercase"] {
+  text-transform: none !important; letter-spacing: 0 !important; font-weight: 600 !important;
+}
+[style*="text-transform:uppercase"], [style*="text-transform: uppercase"] { font-size: 12px !important; }
+.route-panel h3 { font-size: 13px !important; color: var(--ui-text) !important; }
