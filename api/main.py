@@ -1547,8 +1547,11 @@ async def set_balances_bulk(payload: BulkBalances):
 # ═══════════════════════════════════════════════════════════
 
 @app.get("/api/alerts", summary="ATM в статусе critical/warning")
-async def get_alerts(limit: int = Query(200, ge=1, le=2000)):
+async def get_alerts(limit: int = Query(200, ge=1, le=2000),
+                     count_only: bool = Query(False, description="Только число, без списка (для счётчиков)")):
     alerts = [a for a in list_atms(limit=limit) if a.get("status") in ("critical", "warning")]
+    if count_only:
+        return {"alerts": [], "count": len(alerts)}
     alerts.sort(key=lambda x: (x.get("balance_pct") or 999))
     return {"alerts": alerts, "count": len(alerts)}
 
@@ -1888,7 +1891,7 @@ def analytics_encashments_export(payload: EncashmentsExportRequest):
         content = atm_encashments.export_encashments_xlsx(payload.day, payload.ids)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    day = payload.day or atm_encashments.today()
+    day = payload.day or atm_encashments.latest_day()
     return Response(
         content=content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -206,8 +206,23 @@ def today() -> date:
     return datetime.now(ZoneInfo(settings.TIMEZONE)).date()
 
 
+def latest_day() -> date:
+    """Сегодня; если за сегодня инкассаций ещё нет (например, сбор из BTech стоит) —
+    последний день, за который они есть."""
+    tz = ZoneInfo(settings.TIMEZONE)
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT MAX(started_at) AS t FROM btech_encashments WHERE started_at <= now()"
+        ).fetchone()
+    t = row["t"] if row else None
+    if isinstance(t, str):
+        t = datetime.fromisoformat(t)
+    last = (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(tz).date() if t else None
+    return min(today(), last) if last else today()
+
+
 def encashments_report(day: Optional[date] = None) -> Dict[str, Any]:
-    return _report(day or today())
+    return _report(day or latest_day())
 
 
 def export_encashments_xlsx(day: Optional[date] = None, ids: Optional[List[int]] = None) -> bytes:

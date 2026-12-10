@@ -210,7 +210,7 @@ def _branch_payload(b: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads: bool = True) -> Dict[str, Any]:
-    from atm_monitor.db import connect as atm_connect
+    from atm_monitor.db import connect as atm_connect, data_now
 
     from . import incassation_plan
     from .economics import get_settings
@@ -228,6 +228,8 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
     with atm_connect() as conn:
         serials = {int(r["id"]): r["serial"] for r in conn.execute("SELECT id, serial FROM atms").fetchall()}
         online = online_atm_ids(conn)
+        # Свежесть снимка — от последнего опроса BTech, а не от текущего времени
+        data_ref = min(now, data_now(conn))
     queue = [it for it in queue if int(it["atm_id"]) in online]   # агент offline — не в плане
     registry = {str(r["live_tid"]): r for r in list_atms(limit=5000) if r.get("live_tid")}
     branches = [b for b in list_branches_full(incassation=1, limit=5000) if _has_coords(b)]
@@ -242,7 +244,7 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
         if not it.get("load_uzs") or not it.get("amount_to_bring"):
             continue
         polled = _as_dt(it.get("polled_at"))
-        if polled is None or now - polled > FRESH_SNAPSHOT:
+        if polled is None or data_ref - polled > FRESH_SNAPSHOT:
             continue   # банкомат давно не отвечал BTech — остаток и срок устарели
         due = _as_dt(it.get("due_at"))
         if due is None or due > horizon_end:

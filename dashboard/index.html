@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cash Management AI</title>
-  <script src="/dashboard/js/utils.js"></script>
+  <script src="/dashboard/js/utils.js" defer></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -24,7 +24,12 @@
 
     body {
       font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at 12% 18%, rgba(16, 24, 48, 1) 0%, rgba(11, 15, 25, 1) 90%);
+      /* Свечение — градиентами фона, без blur-фильтров: страница не тормозит при отрисовке и прокрутке */
+      background:
+        radial-gradient(520px 520px at 0% 0%, rgba(29, 78, 216, .28), transparent 70%),
+        radial-gradient(480px 480px at 100% 100%, rgba(4, 120, 87, .22), transparent 70%),
+        #0b0f19;
+      background-attachment: fixed;
       color: var(--text);
       min-height: 100vh;
       display: flex;
@@ -32,16 +37,6 @@
       overflow-x: hidden;
     }
 
-    .glow {
-      position: fixed;
-      border-radius: 50%;
-      filter: blur(120px);
-      opacity: .35;
-      pointer-events: none;
-      z-index: 0;
-    }
-    .glow.a { width: 480px; height: 480px; background: #1d4ed8; top: -160px; left: -120px; }
-    .glow.b { width: 420px; height: 420px; background: #047857; bottom: -160px; right: -100px; }
 
     .container {
       position: relative;
@@ -95,13 +90,13 @@
       margin: 34px 0 10px;
     }
     .stat {
-      background: var(--surface);
+      background: #131a2b;
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 18px;
-      backdrop-filter: blur(14px);
     }
-    .stat .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: 700; }
+    .stat .label { display: flex; align-items: center; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: 700; }
+    .stat .label svg { width: 16px; height: 16px; flex: none; stroke: var(--a2); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .stat .value { font-size: 28px; font-weight: 850; margin-top: 8px; }
 
     .section-title {
@@ -119,34 +114,74 @@
       gap: 16px;
     }
 
+    /* Цвет акцента карточки: иконка и бегущая окантовка */
+    .blue   { --a1: #2563eb; --a2: #60a5fa; }
+    .green  { --a1: #059669; --a2: #34d399; }
+    .purple { --a1: #7c3aed; --a2: #a78bfa; }
+    .amber  { --a1: #d97706; --a2: #fbbf24; }
+    .teal   { --a1: #0d9488; --a2: #2dd4bf; }
+    .sky    { --a1: #0284c7; --a2: #38bdf8; }
+
+    /* Анимированная окантовка: под карточкой крутится конический градиент (transform —
+       анимирует видеокарта, без перерисовки), сверху на 1px внутрь лежит фон карточки. */
     .card {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
       display: block;
       text-decoration: none;
       color: inherit;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, .07);
       border-radius: 18px;
       padding: 22px;
-      backdrop-filter: blur(14px);
-      transition: transform .18s ease, background .18s ease, border-color .18s ease, box-shadow .18s ease;
+      transition: transform .2s ease, box-shadow .2s ease;
     }
-    .card:hover {
-      transform: translateY(-4px);
-      background: var(--surface-hover);
-      border-color: rgba(96, 165, 250, .45);
-      box-shadow: var(--shadow-lg);
+    .card::before {
+      content: "";
+      position: absolute;
+      z-index: -2;
+      left: 50%; top: 50%;
+      width: 160%; aspect-ratio: 1;
+      background: conic-gradient(from 0deg, transparent 0 62%, var(--a1) 78%, var(--a2) 90%, transparent 100%);
+      transform: translate(-50%, -50%) rotate(0deg);
+      animation: border-spin 6s linear infinite;
+      opacity: .85;
+      transition: opacity .2s ease;
+      will-change: transform;
     }
+    .card::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 1.5px;
+      border-radius: 16.5px;
+      background: #131a2b;
+      transition: background .2s ease;
+    }
+    .grid .card:nth-child(2)::before { animation-delay: -1s; }
+    .grid .card:nth-child(3)::before { animation-delay: -2s; }
+    .grid .card:nth-child(4)::before { animation-delay: -3s; }
+    .grid .card:nth-child(5)::before { animation-delay: -4s; }
+    .grid .card:nth-child(6)::before { animation-delay: -5s; }
+    .card:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0, 0, 0, .45), 0 0 24px -6px var(--a2); }
+    .card:hover::before { opacity: 1; animation-duration: 2.5s; }
+    .card:hover::after { background: #18213a; }
+    .card:focus-visible { outline: 2px solid var(--a2); outline-offset: 3px; }
+    @keyframes border-spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .card::before { animation: none; opacity: .8; }
+      .card, .card:hover { transform: none; }
+    }
+
     .icon {
       width: 44px; height: 44px;
       border-radius: 13px;
       display: flex; align-items: center; justify-content: center;
-      font-size: 21px;
       margin-bottom: 14px;
+      background: linear-gradient(135deg, var(--a1), var(--a2));
+      box-shadow: 0 6px 16px -6px var(--a2);
     }
-    .icon.blue   { background: linear-gradient(135deg, #2563eb, #60a5fa); }
-    .icon.green  { background: linear-gradient(135deg, #059669, #34d399); }
-    .icon.purple { background: linear-gradient(135deg, #7c3aed, #a78bfa); }
-    .icon.amber  { background: linear-gradient(135deg, #d97706, #fbbf24); }
+    .icon svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .card h3 { font-size: 17px; font-weight: 800; margin-bottom: 7px; }
     .card p { color: var(--text-muted); font-size: 13.5px; line-height: 1.6; }
     .card .go { margin-top: 14px; font-size: 13px; font-weight: 800; color: #93c5fd; }
@@ -167,53 +202,71 @@
   </style>
 </head>
 <body>
-  <div class="glow a"></div>
-  <div class="glow b"></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-map" viewBox="0 0 24 24"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><polyline points="7 15 11 10 14 13 20 6"/><polyline points="15 6 20 6 20 11"/></symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 17V6a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/><path d="M14 9h4l4 4v3a1 1 0 0 1-1 1h-1"/><line x1="9" y1="17" x2="15" y2="17"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></symbol>
+      <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><polygon points="12 2 21 7 3 7"/><line x1="3" y1="21" x2="21" y2="21"/><line x1="5" y1="18" x2="19" y2="18"/><line x1="6" y1="10" x2="6" y2="18"/><line x1="10" y1="10" x2="10" y2="18"/><line x1="14" y1="10" x2="14" y2="18"/><line x1="18" y1="10" x2="18" y2="18"/></symbol>
+      <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/><line x1="14" y1="4" x2="10" y2="20"/></symbol>
+      <symbol id="i-pulse" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+      <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></symbol>
+      <symbol id="i-atm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="12" rx="2"/><line x1="7" y1="19" x2="17" y2="19"/><line x1="9" y1="22" x2="15" y2="22"/><rect x="7" y="7" width="10" height="4" rx="1"/></symbol>
+      <symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+      <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/></symbol>
+    </defs>
+  </svg>
 
   <div class="container">
     <h1>Cash Management <span>AI</span></h1>
 
     <div class="stats">
-      <div class="stat"><div class="label">Банкоматов в базе</div><div class="value" id="s-atms">—</div></div>
-      <div class="stat"><div class="label">Филиалов</div><div class="value" id="s-branches">—</div></div>
-      <div class="stat"><div class="label">Требуют инкассации</div><div class="value" id="s-alerts">—</div></div>
-      <div class="stat"><div class="label">Кассиров в отчёте</div><div class="value" id="s-cashiers">—</div></div>
+      <div class="stat blue"><div class="label"><svg aria-hidden="true"><use href="#i-atm"/></svg>Банкоматов в базе</div><div class="value" id="s-atms">—</div></div>
+      <div class="stat teal"><div class="label"><svg aria-hidden="true"><use href="#i-building"/></svg>Филиалов</div><div class="value" id="s-branches">—</div></div>
+      <div class="stat amber"><div class="label"><svg aria-hidden="true"><use href="#i-alert"/></svg>Требуют инкассации</div><div class="value" id="s-alerts">—</div></div>
+      <div class="stat green"><div class="label"><svg aria-hidden="true"><use href="#i-person"/></svg>Кассиров в отчёте</div><div class="value" id="s-cashiers">—</div></div>
     </div>
 
     <div class="section-title" data-perm-section>Модуль 1 — Сеть банкоматов и инкассация</div>
     <div class="grid">
-      <a class="card" href="/dashboard/map.html" data-perm="atm_map">
-        <div class="icon blue">🗺️</div>
+      <a class="card blue" href="/dashboard/map.html" data-perm="atm_map">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-map"/></svg></div>
         <h3>Карта банкоматов</h3>
         <p>Интерактивная карта сети с остатками, статусами cash-out и границами областей Узбекистана.</p>
         <div class="go">Открыть карту →</div>
       </a>
-      <a class="card" href="/dashboard/analytics.html" data-perm="atm_analytics">
-        <div class="icon blue">📈</div>
+      <a class="card blue" href="/dashboard/analytics.html" data-perm="atm_analytics">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-chart"/></svg></div>
         <h3>Аналитика</h3>
         <p>Какие банкоматы работают, заняты, не обслуживают или не заряжены; неисправности, регионы и прогноз снятий (XGBoost).</p>
         <div class="go">Открыть аналитику →</div>
       </a>
-      <a class="card" href="/dashboard/incassation-plan.html" data-perm="atm_plan">
-        <div class="icon amber">🚚</div>
+      <a class="card amber" href="/dashboard/incassation-plan.html" data-perm="atm_plan">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-truck"/></svg></div>
         <h3>План инкассаций</h3>
         <p>Какие банкоматы загрузить: срочность 1–10, сумма и номиналы, крайний срок, рейсы от филиалов и проверка кассы филиала.</p>
         <div class="go">Открыть план →</div>
       </a>
-      <a class="card" href="/dashboard/savings.html" data-perm="atm_savings">
-        <div class="icon green">💸</div>
+      <a class="card green" href="/dashboard/savings.html" data-perm="atm_savings">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-coins"/></svg></div>
         <h3>Экономия</h3>
         <p>Сколько денег и выездов экономит система: факт банка против рекомендаций на тех же реальных циклах инкассации.</p>
         <div class="go">Открыть экономию →</div>
       </a>
-      <a class="card" href="/dashboard/incassation.html" data-perm="atm_calendar">
-        <div class="icon amber">📅</div>
+      <a class="card amber" href="/dashboard/incassation.html" data-perm="atm_calendar">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-calendar"/></svg></div>
         <h3>Календарь инкассации</h3>
         <p>Календарь прогнозных выездов и региональные маршруты от филиалов с признаком «Инкассация = 1».</p>
         <div class="go">Открыть календарь →</div>
       </a>
-      <a class="card" href="/dashboard/analytics.html#kassa" data-perm="treasury">
-        <div class="icon" style="background:linear-gradient(135deg,#0d9488,#2dd4bf)">💰</div>
+      <a class="card teal" href="/dashboard/analytics.html#kassa" data-perm="treasury">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-bank"/></svg></div>
         <h3>Касса филиалов</h3>
         <p>Сводка остатков: pie/bar charts, итог по сети и разбивка по регионам (только филиалы со складом).</p>
         <div class="go">Открыть анализ →</div>
@@ -222,14 +275,14 @@
 
     <div class="section-title" data-perm-section>Модуль 2 — Кассиры</div>
     <div class="grid">
-      <a class="card" href="/dashboard/cashiers.html" data-perm="hr_cashiers">
-        <div class="icon green">👥</div>
+      <a class="card green" href="/dashboard/cashiers.html" data-perm="hr_cashiers">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-users"/></svg></div>
         <h3>Аналитика кассиров</h3>
         <p>KPI, нагрузка, структура БЭК/ФРОНТ операций, статусы штата, отпуска, замещения и выговоры.</p>
         <div class="go">Открыть аналитику →</div>
       </a>
-      <a class="card" href="/dashboard/import-cashiers.html" data-perm="__admin__">
-        <div class="icon green">📥</div>
+      <a class="card green" href="/dashboard/import-cashiers.html" data-perm="__admin__">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-download"/></svg></div>
         <h3>Импорт отчётов кассиров</h3>
         <p>Загрузка месячных отчётов KPI «Kassirlar bo‘yicha»: каждый месяц хранится отдельно.</p>
         <div class="go">Загрузить файл →</div>
@@ -238,26 +291,26 @@
 
     <div class="section-title" data-perm-section>Данные и интеграции</div>
     <div class="grid">
-      <a class="card" href="/dashboard/import.html" data-perm="__admin__">
-        <div class="icon purple">🗂️</div>
+      <a class="card purple" href="/dashboard/import.html" data-perm="__admin__">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></div>
         <h3>Центр импорта</h3>
         <p>Выбор типа реестра: банкоматы, филиалы или отчёты кассиров — в одном месте.</p>
         <div class="go">Выбрать тип →</div>
       </a>
-      <a class="card" href="/docs" target="_blank" data-perm="__admin__">
-        <div class="icon purple">⚙️</div>
+      <a class="card purple" href="/docs" target="_blank" data-perm="__admin__">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-code"/></svg></div>
         <h3>API документация</h3>
         <p>Swagger UI со всеми эндпоинтами обоих модулей: ATM, филиалы, инкассация, кассиры.</p>
         <div class="go">Открыть /docs →</div>
       </a>
-      <a class="card" href="/dashboard/atm-monitor.html" id="atm-monitor-card" data-perm="__admin__">
-        <div class="icon" style="background:linear-gradient(135deg,#0ea5e9,#38bdf8)">📡</div>
+      <a class="card sky" href="/dashboard/atm-monitor.html" id="atm-monitor-card" data-perm="__admin__">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-pulse"/></svg></div>
         <h3>atm_monitor <span id="am-dot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#94a3b8;margin-left:4px;vertical-align:middle"></span></h3>
         <p id="am-desc">Проверка подключения…</p>
         <div class="go" id="am-detail">Открыть менеджер банкоматов →</div>
       </a>
-      <a class="card" href="/dashboard/data-console.html" data-perm="__admin__">
-        <div class="icon purple">🗄️</div>
+      <a class="card purple" href="/dashboard/data-console.html" data-perm="__admin__">
+        <div class="icon"><svg aria-hidden="true"><use href="#i-database"/></svg></div>
         <h3>Модуль данных</h3>
         <p>Вся база, проверка полноты данных BTech по датам, догрузка и карточки банкоматов.</p>
         <div class="go">Открыть модуль →</div>
@@ -281,23 +334,20 @@
       } catch (e) { return null; }
     }
 
-    (async function loadStats() {
-      const health = await safeJson('/api/health');
-      if (health) {
-        document.getElementById('s-atms').textContent = nf.format(health.atms || 0);
-        document.getElementById('s-branches').textContent = nf.format(health.branches || 0);
-      }
-
-      const alerts = await safeJson('/api/alerts?limit=2000');
-      if (alerts) document.getElementById('s-alerts').textContent = nf.format(alerts.count || 0);
-
-      const cash = await safeJson('/api/cashiers/analytics?page=1&page_size=1');
-      if (cash && cash.summary) {
-        const total = cash.summary.cashiers ?? cash.total ?? 0;
-        document.getElementById('s-cashiers').textContent = nf.format(total);
-      } else {
-        document.getElementById('s-cashiers').textContent = '0';
-      }
+    // Все счётчики — параллельно; по инкассации берём только число, без списка банкоматов.
+    (function loadStats() {
+      const set = (id, v) => { document.getElementById(id).textContent = v; };
+      safeJson('/api/health').then((health) => {
+        if (!health) return;
+        set('s-atms', nf.format(health.atms || 0));
+        set('s-branches', nf.format(health.branches || 0));
+      });
+      safeJson('/api/alerts?limit=2000&count_only=1').then((alerts) => {
+        if (alerts) set('s-alerts', nf.format(alerts.count || 0));
+      });
+      safeJson('/api/cashiers/analytics?page=1&page_size=1').then((cash) => {
+        set('s-cashiers', nf.format(cash && cash.summary ? (cash.summary.cashiers ?? cash.total ?? 0) : 0));
+      });
     })();
 
     // Статус сборщика atm_monitor (реальные данные BTech, раз в час) —

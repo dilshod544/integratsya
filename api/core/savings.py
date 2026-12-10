@@ -31,7 +31,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from atm_monitor.db import connect as atm_connect
+from atm_monitor.db import DATA_NOW_SQL, connect as atm_connect
 from atm_monitor.history import capacity_by_atm
 
 from .economics import get_settings
@@ -598,7 +598,7 @@ def _current_cash_vs_plan() -> Dict[str, Any]:
             """
             WITH last AS (
                 SELECT DISTINCT ON (atm_id) atm_id, COALESCE(cdm_available_uzs, cdm_total_uzs) AS avail
-                  FROM atm_snapshots WHERE polled_at >= now() - interval '6 hours' AND cdm_total_uzs <= 3e9
+                  FROM atm_snapshots WHERE polled_at >= """ + DATA_NOW_SQL + """ - interval '6 hours' AND cdm_total_uzs <= 3e9
                  ORDER BY atm_id, polled_at DESC, id DESC
             ), rec AS (
                 SELECT DISTINCT ON (atm_id) atm_id, load_uzs, demand_per_day, cycle_days
@@ -606,11 +606,15 @@ def _current_cash_vs_plan() -> Dict[str, Any]:
                  ORDER BY atm_id, created_at DESC
             )
             SELECT COUNT(*) AS atms, SUM(l.avail) AS cash_now,
+                   -- Средний остаток по плану: (L + S) / 2, S — страховой запас (не больше загрузки).
+                   -- У банкоматов без плана берём текущий остаток, чтобы суммы были сравнимы.
                    SUM(CASE WHEN r.load_uzs IS NOT NULL AND r.demand_per_day > 0
-                            THEN r.load_uzs - r.demand_per_day * r.cycle_days / 2.0 END) AS plan_avg_cash,
+                            THEN (r.load_uzs + LEAST(r.load_uzs, r.demand_per_day * %(safety)s)) / 2.0
+                            ELSE l.avail END) AS plan_avg_cash,
                    COUNT(r.atm_id) FILTER (WHERE r.load_uzs IS NOT NULL) AS with_plan
               FROM last l LEFT JOIN rec r ON r.atm_id = l.atm_id
-            """
+            """,
+            {"safety": float(get_settings()["values"].get("safety_days") or 0.0)},
         ).fetchone()
     return {"atms": row["atms"], "cash_now": row["cash_now"], "plan_avg_cash": row["plan_avg_cash"],
             "with_plan": row["with_plan"]}

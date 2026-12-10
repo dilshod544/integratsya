@@ -41,7 +41,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .config import settings
-from .db import connect
+from .db import connect, data_now
 
 logger = logging.getLogger("atm_monitor.forecast")
 
@@ -424,7 +424,9 @@ def build_forecast(conn, now: Optional[datetime] = None) -> Dict[str, Any]:
     results = []
     current = conn.execute(
         _CURRENT_SQL,
-        {"max_bal": MAX_PLAUSIBLE_UZS, "fresh_since": now - timedelta(hours=STALE_BALANCE_HOURS)},
+        {"max_bal": MAX_PLAUSIBLE_UZS,
+         # «свежесть» — от последнего опроса: если вход в BTech отвалился, прогноз строится от последних данных
+         "fresh_since": min(now, data_now(conn)) - timedelta(hours=STALE_BALANCE_HOURS)},
     ).fetchall()
     for cur in current:
         atm_id = int(cur["atm_id"])

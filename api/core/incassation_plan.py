@@ -30,7 +30,7 @@ from zoneinfo import ZoneInfo
 
 from atm_monitor import forecast as atm_forecast
 from atm_monitor.config import settings as atm_settings
-from atm_monitor.db import connect as atm_connect
+from atm_monitor.db import DATA_NOW_SQL, connect as atm_connect
 from atm_monitor.history import BAD_CASSETTE_STATUSES, MAX_REAL_NOMINAL, MIN_REAL_NOMINAL, capacity_by_atm, is_uzs
 
 from .config import DEFAULT_CAPACITY
@@ -198,7 +198,7 @@ def _latest_snapshots(conn) -> List[Dict[str, Any]]:
                s.service_status, s.app_status, s.cdm_total_uzs, s.cdm_available_uzs, s.dispenser_status,
                a.tid, a.address, a.place, a.latitude, a.longitude, a.vendor_name, a.model_name
           FROM atm_snapshots s JOIN atms a ON a.id = s.atm_id
-         WHERE s.polled_at >= now() - interval '2 days'
+         WHERE s.polled_at >= """ + DATA_NOW_SQL + """ - interval '2 days'
          ORDER BY s.atm_id, s.polled_at DESC, s.id DESC
         """
     ).fetchall()
@@ -235,7 +235,7 @@ def _history_demand(conn) -> Dict[int, float]:
 def _btech_demand(conn) -> Dict[int, float]:
     rows = conn.execute(
         """SELECT DISTINCT ON (atm_id) atm_id, dispense_amount_rate FROM turnover_snapshots
-            WHERE polled_at >= now() - interval '2 days' AND (currency IS NULL OR UPPER(currency) IN ('UZS', '860'))
+            WHERE polled_at >= """ + DATA_NOW_SQL + """ - interval '2 days' AND (currency IS NULL OR UPPER(currency) IN ('UZS', '860'))
             ORDER BY atm_id, polled_at DESC, id DESC"""
     ).fetchall()
     return {int(r["atm_id"]): float(r["dispense_amount_rate"]) * 24.0

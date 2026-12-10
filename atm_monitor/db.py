@@ -349,3 +349,20 @@ def create_schema(conn: psycopg.Connection) -> None:
 def init_db():
     with connect() as conn:
         create_schema(conn)
+
+
+# «Сейчас» для данных: время последнего опроса BTech, но не позже текущего.
+# Пока сборщик работает, совпадает с now(). Если вход в BTech отвалился, окна
+# «за последние N часов» отсчитываются от последних данных — страницы показывают
+# последнее известное состояние, а не пустоту.
+DATA_NOW_SQL = "LEAST(now(), COALESCE((SELECT MAX(polled_at) FROM atm_snapshots), now()))"
+
+
+def data_now(conn):
+    """Время последнего опроса BTech (не позже текущего), datetime с часовым поясом."""
+    from datetime import datetime, timezone
+
+    t = conn.execute(f"SELECT {DATA_NOW_SQL} AS t").fetchone()["t"]
+    if isinstance(t, str):   # соединение может отдавать время строкой ISO
+        t = datetime.fromisoformat(t)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
