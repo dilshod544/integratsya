@@ -1727,8 +1727,66 @@ def incassation_queue(
     route_min_score: int = Query(5, ge=1, le=10),
     max_stops: int = Query(12, ge=1, le=60),
     roads: bool = Query(False, description="Маршрут по дорогам (OSRM) — медленнее"),
+    trips: bool = Query(True, description="Строить рейсы (false — только очередь, быстрее)"),
 ):
-    return inc_plan.queue_with_routes(min_score, route_min_score, max_stops, roads)
+    return inc_plan.queue_with_routes(min_score, route_min_score, max_stops, roads, build_trips=trips)
+
+
+@app.get("/api/incassation/route-plan", summary="Рейсы инкассации на сегодня строго по дорогам: филиал → банкоматы → филиал")
+def incassation_route_plan(refresh: bool = False):
+    from core import refill_plan
+    from core.branch_balance import balances_by_local_code_map
+    from core.db import list_branches_full
+    from core.ledger_vash import apply_ledger_to_branches
+
+    data = dict(refill_plan.plan(horizon_days=7, refresh=refresh))
+    cash = {}
+    try:   # хватит ли наличных в кассе филиала выезда
+        branches = list_branches_full(incassation=1, limit=5000)
+        bal = balances_by_local_code_map()
+        for b in branches:
+            if str(b.get("local_code") or "") in bal:
+                b["cash"] = dict(bal[str(b["local_code"])])
+        apply_ledger_to_branches(branches)
+        cash = {str(b.get("local_code")): (b.get("cash") or {}).get("balance_uzs") for b in branches}
+    except Exception:  # noqa: BLE001 — без кассы рейсы всё равно нужны
+        log.exception("Не удалось получить остатки касс филиалов")
+    trips = []
+    for t in data.get("trips") or []:
+        c = cash.get(str((t.get("branch") or {}).get("local_code")))
+        trips.append({**t, "branch_cash_uzs": c,
+                      "branch_cash_short": c is not None and float(c) < float(t.get("amount_to_bring") or 0)})
+    data["trips"] = trips
+    return data
+
+
+def _route_trips(keys: Optional[str]) -> List[Dict[str, Any]]:
+    from core import refill_plan
+    trips = refill_plan.plan(horizon_days=7)["trips"]
+    if keys:
+        wanted = [k for k in keys.split(",") if k]
+        trips = [t for t in trips if t.get("key") in wanted]
+        if not trips:
+            raise HTTPException(404, "Рейс не найден — план пересчитан, обновите страницу")
+    return trips
+
+
+@app.get("/api/incassation/route-plan/detail", summary="Подробный маршрут рейса: отрезки, повороты, ссылки в навигатор")
+def incassation_route_detail(key: str):
+    from core import route_sheet
+    return route_sheet.directions(_route_trips(key)[0])
+
+
+@app.get("/api/incassation/route-plan/export.xlsx", summary="Маршрутные листы для инкассации (Excel)")
+def incassation_route_export(keys: Optional[str] = Query(None, description="Ключи рейсов через запятую; пусто — все")):
+    from core import route_sheet
+    trips = _route_trips(keys)
+    content = route_sheet.export_xlsx(trips)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    name = f"route_{trips[0]['key']}_{stamp}.xlsx" if keys and len(trips) == 1 else f"routes_{stamp}.xlsx"
+    return Response(content=content,
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/incassation/queue/refresh", summary="Пересчитать рекомендации по последним данным")

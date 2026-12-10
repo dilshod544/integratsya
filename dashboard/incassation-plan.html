@@ -4,309 +4,611 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>План инкассаций</title>
-  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="/dashboard/js/utils.js"></script>
+  <script src="/dashboard/js/atm-link.js"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --bg: #f6f8fb; --surface: #fff; --surface-2: #f8fafc; --border: #e5eaf3; --border-strong: #d5ddec;
-      --text: #111827; --muted: #667085; --primary: #2563eb; --success: #16a34a; --warning: #d97706;
-      --danger: #dc2626; --purple: #7c3aed; --shadow-sm: 0 1px 2px rgba(16,24,40,.06); --shadow-md: 0 12px 28px rgba(16,24,40,.08);
+      --bg: #f4f6fa; --surface: #fff; --surface-2: #f8fafc; --line: #e6eaf1; --line-2: #d6dde8;
+      --text: #0f172a; --muted: #64748b; --faint: #94a3b8;
+      --blue: #2563eb; --blue-soft: #eff4ff; --red: #dc2626; --red-soft: #fef2f2;
+      --amber: #d97706; --amber-soft: #fffbeb; --green: #059669; --green-soft: #ecfdf5; --violet: #7c3aed;
+      --r: 16px; --pill: 999px;
+      --shadow: 0 1px 2px rgba(15,23,42,.05), 0 4px 14px rgba(15,23,42,.04);
     }
     body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text);
-      background: radial-gradient(circle at top left, rgba(37,99,235,.10), transparent 30%), linear-gradient(180deg,#fbfdff 0%,var(--bg) 42%,#eef3fb 100%);
-      min-height: 100vh; }
-    header { background: rgba(255,255,255,.9); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex;
-      align-items: center; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 1000; backdrop-filter: blur(18px); box-shadow: var(--shadow-sm); }
-    header h1 { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
-    .logo { width: 34px; height: 34px; border-radius: 12px; background: linear-gradient(135deg, #0ea5e9, #6366f1); color: #fff;
-      display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 18px rgba(99,102,241,.25); }
-    .logo svg { width: 18px; height: 18px; }
+      background: var(--bg); min-height: 100vh; font-size: 14px; -webkit-font-smoothing: antialiased; }
+    svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+    /* ── Шапка ── */
+    header { position: sticky; top: 0; z-index: 1000; background: rgba(255,255,255,.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line); }
+    .head { max-width: 1480px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; color: #fff;
+      background: linear-gradient(135deg, #2563eb, #7c3aed); box-shadow: 0 6px 16px -6px #6366f1; }
+    .logo svg.i { width: 20px; height: 20px; }
+    h1 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+    .fresh { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px #d1fae5; }
+    .dot.stale { background: var(--amber); box-shadow: 0 0 0 3px #fef3c7; }
     .spacer { flex: 1; }
-    .top-nav { display: flex; gap: 8px; flex-wrap: wrap; }
-    .top-nav a, .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 11px; border: 1px solid var(--border);
-      border-radius: 12px; color: var(--muted); background: #fff; text-decoration: none; font-size: 12px; font-weight: 800; cursor: pointer; }
-    .top-nav a:hover, .btn:hover { border-color: #c7d2fe; color: var(--primary); }
-    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    nav.top { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ── Кнопки: все скруглённые ── */
+    .btn { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 15px; border-radius: var(--pill);
+      border: 1px solid var(--line-2); background: #fff; color: #334155; font: 600 13px/1 inherit; text-decoration: none;
+      cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s, box-shadow .15s, transform .1s; }
+    .btn:hover { border-color: #b6c4dc; color: var(--blue); box-shadow: 0 2px 8px rgba(37,99,235,.08); }
+    .btn:active { transform: scale(.97); }
+    .btn:disabled { opacity: .55; cursor: wait; }
+    .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
     .btn.primary:hover { background: #1d4ed8; color: #fff; }
-    .btn.ok { background: #ecfdf3; border-color: #abefc6; color: #067647; }
-    .btn svg, .top-nav svg { width: 14px; height: 14px; }
-    main { padding: 18px 24px 60px; max-width: 1500px; margin: 0 auto; }
-    .muted { color: var(--muted); }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
-    .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow-sm); }
-    .kpi .label { font-size: 12px; color: var(--muted); font-weight: 700; }
-    .kpi .value { font-size: 24px; font-weight: 850; margin-top: 4px; letter-spacing: -.02em; }
-    .kpi .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-    .kpi.danger .value { color: var(--danger); } .kpi.warn .value { color: var(--warning); }
-    .banner { background: #fffaeb; border: 1px solid #fedf89; color: #93370d; border-radius: 14px; padding: 10px 14px;
-      font-size: 13px; margin-bottom: 14px; display: flex; gap: 8px; align-items: flex-start; }
-    .banner a { color: inherit; font-weight: 800; }
-    .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-    .tabs { display: inline-flex; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 3px; }
-    .tabs button { border: 0; background: none; padding: 7px 14px; border-radius: 9px; font-weight: 800; font-size: 13px; color: var(--muted); cursor: pointer; }
-    .tabs button.active { background: var(--primary); color: #fff; }
-    select, input[type=search] { border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px; font-size: 13px; background: #fff; color: var(--text); }
-    input[type=search] { min-width: 220px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow-sm); overflow: hidden; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
-      padding: 10px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); white-space: nowrap; }
-    td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-    tr.row:hover td { background: #fafcff; }
-    tr.row { cursor: pointer; }
-    .score { width: 38px; height: 38px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-      font-weight: 900; font-size: 17px; color: #fff; }
-    .s10, .s9 { background: #b42318; } .s8 { background: #d92d20; } .s7 { background: #f04438; }
-    .s6 { background: #f79009; } .s5 { background: #fdb022; color: #422006; } .s4 { background: #fde272; color: #422006; }
-    .s3, .s2, .s1 { background: #e4e7ec; color: #344054; }
-    .tid { font-weight: 800; } .addr { color: var(--muted); font-size: 12px; max-width: 320px; }
-    .bar { height: 6px; border-radius: 999px; background: #eef2f6; overflow: hidden; margin-top: 6px; width: 140px; }
-    .bar > span { display: block; height: 100%; background: var(--success); }
-    .bar.low > span { background: var(--danger); } .bar.mid > span { background: var(--warning); }
+    .btn.ghost { border-color: transparent; background: transparent; }
+    .btn.ghost:hover { background: #f1f5f9; }
+    .btn.sm { height: 30px; padding: 0 12px; font-size: 12px; }
+    .btn.ok { background: var(--green-soft); border-color: #a7f3d0; color: #047857; }
+    .btn .spin, svg.spin { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 60px; }
+
+    /* ── Анимированная окантовка (карточки KPI, выбранный рейс) ── */
+    .glow { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--r); background: var(--line); }
+    .glow::before { content: ""; position: absolute; z-index: -2; left: 50%; top: 50%; width: 180%; aspect-ratio: 1;
+      background: conic-gradient(from 0deg, transparent 0 64%, var(--a1, #93c5fd) 80%, var(--a2, #2563eb) 92%, transparent 100%);
+      transform: translate(-50%, -50%); animation: spin-b 7s linear infinite; opacity: .9; }
+    .glow::after { content: ""; position: absolute; z-index: -1; inset: 1.5px; border-radius: calc(var(--r) - 1.5px); background: var(--surface); }
+    @keyframes spin-b { to { transform: translate(-50%, -50%) rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .glow::before { animation: none; } }
+
+    /* ── KPI ── */
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+    .kpi { padding: 16px 18px; box-shadow: var(--shadow); }
+    .kpi:nth-child(2)::before { animation-delay: -1.7s; } .kpi:nth-child(3)::before { animation-delay: -3.4s; }
+    .kpi:nth-child(4)::before { animation-delay: -5.1s; }
+    .kpi .lab { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .kpi .ico { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--s); color: var(--c); }
+    .kpi .val { font-size: 28px; font-weight: 800; letter-spacing: -.03em; margin-top: 10px; font-variant-numeric: tabular-nums; }
+    .kpi .val small { font-size: 15px; font-weight: 700; color: var(--muted); margin-left: 4px; }
+    .kpi .sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+    .k-red { --a1: #fca5a5; --a2: #dc2626; --c: var(--red); --s: var(--red-soft); }
+    .k-amber { --a1: #fcd34d; --a2: #d97706; --c: var(--amber); --s: var(--amber-soft); }
+    .k-blue { --a1: #93c5fd; --a2: #2563eb; --c: var(--blue); --s: var(--blue-soft); }
+    .k-green { --a1: #6ee7b7; --a2: #059669; --c: var(--green); --s: var(--green-soft); }
+
+    .banner { display: flex; gap: 10px; align-items: flex-start; padding: 11px 16px; border-radius: 14px; margin-bottom: 16px;
+      background: var(--amber-soft); border: 1px solid #fde68a; color: #92400e; font-size: 13px; line-height: 1.5; }
+    .banner a { color: inherit; font-weight: 700; }
+
+    /* ── Панель фильтров ── */
+    .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+    .seg { display: inline-flex; padding: 4px; gap: 2px; background: #e9edf4; border-radius: var(--pill); }
+    .seg button { border: 0; background: transparent; height: 32px; padding: 0 16px; border-radius: var(--pill); cursor: pointer;
+      font: 600 13px/1 inherit; color: #475569; display: inline-flex; align-items: center; gap: 7px; transition: background .15s, color .15s, box-shadow .15s; }
+    .seg button:hover { color: var(--text); }
+    .seg button.on { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(15,23,42,.12); }
+    .seg .n { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: var(--pill); background: #e2e8f0; color: #475569; }
+    .seg button.on .n { background: var(--blue-soft); color: var(--blue); }
+    select, input[type=search] { height: 40px; border: 1px solid var(--line-2); border-radius: var(--pill); padding: 0 16px;
+      font: 500 13px inherit; background: #fff; color: var(--text); outline: none; transition: border-color .15s, box-shadow .15s; }
+    select:focus, input[type=search]:focus { border-color: #93b4f5; box-shadow: 0 0 0 4px #e0eaff; }
+    input[type=search] { width: 260px; padding-left: 38px;
+      background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px center; }
+
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); overflow: hidden; }
+
+    /* ── Список ── */
+    table { width: 100%; border-collapse: separate; border-spacing: 0; }
+    th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 12px 16px; background: var(--surface-2);
+      border-bottom: 1px solid var(--line); white-space: nowrap; }
+    td { padding: 14px 16px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
+    tr.row { cursor: pointer; transition: background .12s; }
+    tr.row:hover td { background: #f8faff; }
+    tr.row.open td { background: #f5f8ff; }
+    tr.detail { display: none; } tr.row.open + tr.detail { display: table-row; }
+    tr.detail td { background: #fbfcfe; padding: 4px 16px 18px 76px; }
+    .score { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+    .s10, .s9, .s8 { background: var(--red); color: #fff; }
+    .s7, .s6 { background: #fb923c; color: #fff; }
+    .s5, .s4 { background: #fde68a; color: #78350f; }
+    .s3, .s2, .s1 { background: #f1f5f9; color: #64748b; }
+    .tid { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+    .tid a { color: inherit; text-decoration: none; } .tid a:hover { color: var(--blue); }
+    .addr { color: var(--muted); font-size: 12.5px; margin-top: 3px; max-width: 380px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .big { font-weight: 850; font-size: 14px; }
-    .notes { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-    .chip { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: #eef4ff; color: #3538cd; white-space: nowrap; }
-    .chip.tech { background: #fef3f2; color: #b42318; } .chip.gray { background: #f2f4f7; color: #475467; }
-    .chip.ok { background: #ecfdf3; color: #067647; }
-    tr.detail { display: none; } tr.open + tr.detail { display: table-row; }
-    .reasons ul { margin: 2px 0 4px 18px; font-size: 12.5px; color: #344054; line-height: 1.6; }
-    .detail td { background: #fbfcfe; }
-    .trips { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.2fr); gap: 14px; }
-    .trip { padding: 14px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
-    .trip:hover, .trip.active { background: #f5f8ff; }
-    .trip h3 { font-size: 14px; font-weight: 850; display: flex; gap: 8px; align-items: center; }
-    .trip .meta { font-size: 12px; color: var(--muted); margin-top: 4px; display: flex; gap: 12px; flex-wrap: wrap; }
-    .warn-txt { color: var(--danger); font-weight: 800; }
-    #tab-list { overflow-x: auto; } #tab-list table { min-width: 1100px; }
-    #map { height: 640px; position: sticky; top: 80px; }
-    .stops { margin-top: 8px; font-size: 12.5px; } .stops li { margin: 3px 0 3px 18px; }
-    .empty { padding: 40px; text-align: center; color: var(--muted); }
-    .scale { display: flex; gap: 3px; align-items: center; font-size: 11px; color: var(--muted); }
-    .scale span.sq { width: 16px; height: 16px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 10px; }
-    @media (max-width: 900px) { .trips { grid-template-columns: 1fr; } #map { height: 380px; position: static; } main { padding: 14px 16px 40px; } }
+    .strong { font-weight: 700; }
+    .meter { display: flex; align-items: center; gap: 10px; }
+    .bar { height: 6px; width: 86px; border-radius: var(--pill); background: #eef2f6; overflow: hidden; }
+    .bar > span { display: block; height: 100%; border-radius: inherit; background: var(--green); }
+    .bar.low > span { background: var(--red); } .bar.mid > span { background: var(--amber); }
+    .when { font-weight: 700; } .when.red { color: var(--red); } .when.amber { color: var(--amber); }
+    .tag { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: var(--pill);
+      font-size: 12px; font-weight: 600; white-space: nowrap; background: #f1f5f9; color: #475569; }
+    .tag.blue { background: var(--blue-soft); color: #1d4ed8; } .tag.red { background: var(--red-soft); color: #b91c1c; }
+    .tag.green { background: var(--green-soft); color: #047857; } .tag.amber { background: var(--amber-soft); color: #b45309; }
+    .tag svg.i { width: 13px; height: 13px; }
+    .det-grid { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 10px 24px; margin: 8px 0 12px; }
+    .det-grid .k { font-size: 11.5px; color: var(--muted); } .det-grid .v { font-weight: 700; margin-top: 2px; }
+    .notes { display: flex; gap: 6px; flex-wrap: wrap; }
+    .why { font-size: 13px; color: #334155; line-height: 1.65; } .why li { margin-left: 18px; }
+    .foot { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; color: var(--muted); font-size: 12.5px; }
+    .empty { padding: 56px 20px; text-align: center; color: var(--muted); }
+    .empty b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+
+    /* ── Рейсы ── */
+    .trips { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+    .tlist { display: flex; flex-direction: column; gap: 10px; max-height: calc(100vh - 210px); overflow: auto; padding: 2px 4px 2px 2px; }
+    .trip { --r: 14px; cursor: pointer; }
+    .trip .in { padding: 14px 16px; }
+    .trip:not(.glow) { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; transition: border-color .15s, box-shadow .15s; }
+    .trip:not(.glow):hover { border-color: #b6c4dc; box-shadow: var(--shadow); }
+    .trip h3 { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+    .trip h3 .score { width: 28px; height: 28px; font-size: 12.5px; border-radius: 9px; }
+    .trip .reg { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .trip .stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; margin-top: 12px; gap: 6px; }
+    .trip .stats div { font-size: 11.5px; color: var(--muted); } .trip .stats b { display: block; color: var(--text); font-size: 14px; font-weight: 700; margin-top: 1px; }
+    .trip .cash { margin-top: 10px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+    .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    #map { height: 420px; border-radius: var(--r); }
+    .rhead { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .rhead h2 { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+    .rhead .sum { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .timeline { padding: 8px 18px 18px; }
+    .tl { position: relative; padding: 12px 0 12px 46px; }
+    .tl::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 2px; background: #e2e8f0; }
+    .tl:first-child::before { top: 24px; } .tl:last-child::before { bottom: calc(100% - 24px); }
+    .tl .pin { position: absolute; left: 4px; top: 10px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+      font-size: 12px; font-weight: 800; color: #fff; background: var(--blue); border: 3px solid #fff; box-shadow: 0 0 0 1px #cbd5e1; }
+    .tl .pin.base { background: var(--violet); } .tl .pin.urg { background: var(--red); }
+    .tl .row1 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .tl .t { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 44px; }
+    .tl .name { font-weight: 700; }
+    .tl .ad { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .tl .load { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+    .leg { margin: 2px 0 2px 46px; font-size: 12.5px; color: var(--muted); }
+    .leg summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+      border-radius: var(--pill); background: #f1f5f9; font-weight: 600; color: #475569; transition: background .15s; }
+    .leg summary:hover { background: #e2e8f0; }
+    .leg summary::-webkit-details-marker { display: none; }
+    .leg[open] summary { background: var(--blue-soft); color: #1d4ed8; }
+    .leg ol { margin: 8px 0 6px 18px; display: grid; gap: 4px; color: #334155; }
+    .leg ol li span { color: var(--faint); margin-left: 6px; font-variant-numeric: tabular-nums; }
+    .skel { height: 14px; border-radius: 8px; background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 50%, #eef2f7 75%);
+      background-size: 200% 100%; animation: sk 1.2s infinite; margin: 10px 0; }
+    @keyframes sk { to { background-position: -200% 0; } }
+    .warn { color: var(--red); font-weight: 600; }
+
+    @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, 1fr); } .trips { grid-template-columns: 1fr; } .tlist { max-height: none; } }
+    @media (max-width: 700px) { main, .head { padding-left: 14px; padding-right: 14px; } .kpis { grid-template-columns: 1fr; } input[type=search] { width: 100%; } }
   </style>
-<script src="/dashboard/js/atm-link.js"></script>
 </head>
 <body>
-<header>
-  <div class="logo"><i data-lucide="route"></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 17V6a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/><path d="M14 9h4l4 4v3a1 1 0 0 1-1 1h-1"/><path d="M9 17h6"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17.5" cy="17.5" r="2"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-excel" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 13 4 5M13 13l-4 5"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><rect x="2" y="9" width="20" height="9" rx="2"/><path d="M6 14h12v8H6z"/></symbol>
+  <symbol id="i-nav" viewBox="0 0 24 24"><path d="m3 11 19-9-9 19-2-8z"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></symbol>
+  <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+</defs></svg>
+
+<header><div class="head">
+  <div class="logo"><svg class="i"><use href="#i-route"/></svg></div>
   <div>
     <h1>План инкассаций</h1>
-    <div class="muted" style="font-size:12px" id="fresh">—</div>
+    <div class="fresh"><span class="dot" id="freshDot"></span><span id="fresh">Загрузка…</span></div>
   </div>
   <div class="spacer"></div>
-  <button class="btn" id="refresh"><i data-lucide="refresh-cw"></i> Пересчитать</button>
-  <nav class="top-nav">
-    <a href="/dashboard/savings.html"><i data-lucide="piggy-bank"></i> Экономия</a>
-    <a href="/dashboard/map.html"><i data-lucide="map"></i> Карта</a>
-    <a href="/dashboard/incassation.html"><i data-lucide="calendar"></i> Календарь</a>
-    <a href="/dashboard/index.html"><i data-lucide="home"></i> Главная</a>
+  <button class="btn" id="refresh"><svg class="i"><use href="#i-refresh"/></svg>Пересчитать</button>
+  <nav class="top">
+    <a class="btn ghost" href="/dashboard/savings.html"><svg class="i"><use href="#i-coins"/></svg>Экономия</a>
+    <a class="btn ghost" href="/dashboard/map.html"><svg class="i"><use href="#i-map"/></svg>Карта</a>
+    <a class="btn ghost" href="/dashboard/index.html"><svg class="i"><use href="#i-home"/></svg>Главная</a>
   </nav>
-</header>
+</div></header>
+
 <main>
   <div id="banner"></div>
-  <div class="kpis" id="kpis"></div>
+  <section class="kpis" id="kpis"></section>
+
   <div class="toolbar">
-    <div class="tabs"><button data-tab="list" class="active">Список</button><button data-tab="trips">Рейсы</button></div>
-    <select id="minScore" title="Минимальная срочность">
-      <option value="5" selected>Срочность ≥ 5 (нужна инкассация)</option>
-      <option value="8">Срочность ≥ 8 (сегодня)</option>
-      <option value="1">Все банкоматы</option>
-    </select>
-    <select id="region"><option value="">Все вилояты</option></select>
-    <input type="search" id="q" placeholder="TID, адрес, филиал…">
-    <div class="spacer"></div>
-    <div class="scale" title="Срочность: 10 — денег нет уже сейчас, 1 — хватит больше чем на неделю">
-      Срочность:
-      <span class="sq s10">10</span><span class="sq s8">8</span><span class="sq s6">6</span><span class="sq s5">5</span><span class="sq s4">4</span><span class="sq s2" style="color:#344054">1–3</span>
+    <div class="seg" id="tabs">
+      <button data-tab="list" class="on"><svg class="i"><use href="#i-list"/></svg>Очередь <span class="n" id="nList">—</span></button>
+      <button data-tab="trips"><svg class="i"><use href="#i-truck"/></svg>Рейсы по дорогам <span class="n" id="nTrips">—</span></button>
     </div>
+    <div class="seg" id="scoreSeg" title="Срочность: 10 — денег нет уже сейчас, 1 — хватит больше чем на неделю">
+      <button data-min="8">Сегодня · 8–10</button>
+      <button data-min="5" class="on">Нужна · ≥ 5</button>
+      <button data-min="1">Все</button>
+      <button data-min="tech">Ждут техника <span class="n" id="nTech">—</span></button>
+    </div>
+    <select id="region"><option value="">Все вилояты</option></select>
+    <input type="search" id="q" placeholder="TID, адрес, филиал">
+    <div class="spacer"></div>
+    <button class="btn" id="exportAll" style="display:none"><svg class="i"><use href="#i-excel"/></svg>Все рейсы в Excel</button>
   </div>
-  <section id="tab-list" class="card"></section>
+
+  <section id="tab-list" class="panel"></section>
+
   <section id="tab-trips" class="trips" style="display:none">
-    <div class="card" id="tripList"></div>
-    <div class="card"><div id="map"></div></div>
+    <div class="tlist" id="tripList"></div>
+    <div class="right">
+      <div class="panel"><div id="map"></div></div>
+      <div class="panel" id="route"></div>
+    </div>
   </section>
 </main>
-<script src="/dashboard/js/utils.js"></script>
-<script>
-  const API = location.origin;
-  let DATA = null, SETTINGS = null, openRow = null, map = null, layer = null;
 
-  const fmtM = (v) => v == null ? '—' : (Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2).replace('.', ',') + ' млрд' : Math.round(v / 1e6).toLocaleString('ru-RU') + ' млн');
-  const fmtH = (h) => h == null ? 'надолго' : h <= 0 ? 'уже нет' : h < 24 ? `${Math.max(1, Math.round(h))} ч` : `${Math.floor(h / 24)} д ${Math.round(h % 24)} ч`;
-  const fmtDT = (iso) => { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
-  const METHOD = { xgboost: 'XGBoost', mean_7d: 'среднее 7 дн.', btech: 'скорость BTech', history: 'факт 14 дн.' };
-  const notesHtml = (notes) => Object.entries(notes || {}).sort((a, b) => b[0] - a[0])
-    .map(([n, c]) => `<span class="chip">${(+n / 1000).toLocaleString('ru-RU')}k × ${(+c).toLocaleString('ru-RU')}</span>`).join('');
+<script>
+  const ic = (n) => `<svg class="i"><use href="#i-${n}"/></svg>`;
+  const fmtM = (v) => v == null ? '—' : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2).replace('.', ',') + ' млрд' : Math.round(v / 1e6).toLocaleString('ru-RU') + ' млн';
+  const fmtH = (h) => h == null ? 'надолго' : h <= 0 ? 'уже пусто' : h < 24 ? `через ${Math.max(1, Math.round(h))} ч` : `через ${Math.floor(h / 24)} д ${Math.round(h % 24)} ч`;
+  const fmtDT = (iso) => iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  const fmtT = (iso) => iso ? new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '—';
+  const fmtD = (iso) => iso ? new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) : '—';
+  const fmtMin = (m) => m == null ? '—' : m < 60 ? `${Math.round(m)} мин` : `${Math.floor(m / 60)} ч ${String(Math.round(m % 60)).padStart(2, '0')} мин`;
+  const fmtKm = (k) => k == null ? '—' : `${(+k).toFixed(1).replace('.', ',')} км`;
+  const METHOD = { xgboost: 'прогноз XGBoost', mean_7d: 'среднее за 7 дн.', btech: 'скорость BTech', history: 'факт 14 дн.' };
+  const notesTags = (notes) => Object.entries(notes || {}).filter(([, c]) => +c).sort((a, b) => b[0] - a[0])
+    .map(([n, c]) => `<span class="tag blue">${(+n / 1000).toLocaleString('ru-RU')}k × ${(+c).toLocaleString('ru-RU')}</span>`).join('');
+  const link = (tid, id) => (typeof atmLink === 'function' ? atmLink(tid, { id, tid }) : escapeHtml(String(tid)));
+
+  let Q = null, R = null, SETTINGS = null, minScore = 5, openRow = null, tab = 'list';
+  let map = null, layer = null, activeKey = null, detailCache = {}, lastBounds = null;
+  window.addEventListener('resize', () => { if (map && lastBounds) { map.invalidateSize(); map.fitBounds(lastBounds, { padding: [36, 36] }); } });
+  const planByRec = () => Object.fromEntries((R?.atms || []).map((a) => [a.rec_id, a]));
 
   function filtered() {
-    if (!DATA) return [];
-    const min = +document.getElementById('minScore').value;
+    if (!Q) return [];
     const reg = document.getElementById('region').value;
     const q = document.getElementById('q').value.trim().toLowerCase();
-    return DATA.items.filter((it) => it.score >= min && (!reg || it.region === reg) &&
-      (!q || [it.tid, it.address, it.branch, it.region, it.registry_terminal_id].join(' ').toLowerCase().includes(q)));
+    const blocked = new Set(Q.blocked);
+    // Банкоматам, где нужен техник (офлайн, диспенсер), деньги не помогут — они в отдельном фильтре
+    const tech = minScore === 'tech';
+    return Q.items.filter((it) => (tech ? blocked.has(it.id) : (!blocked.has(it.id) && it.score >= minScore)) &&
+      (!reg || it.region === reg) &&
+      (!q || [it.tid, it.address, it.branch, it.region, it.registry_terminal_id].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => b.score - a.score || (a.hours_to_empty ?? 1e9) - (b.hours_to_empty ?? 1e9));
   }
 
+  // ── KPI ──
   function renderKpis() {
-    const items = DATA.items;
-    const today = items.filter((i) => i.score >= 8 && !DATA.blocked.includes(i.id));
-    const soon = items.filter((i) => i.score >= 5 && !DATA.blocked.includes(i.id));
-    const bring = soon.reduce((s, i) => s + (i.amount_to_bring || 0), 0);
-    const tech = items.filter((i) => i.needs_technician);
-    const accepted = items.filter((i) => i.status === 'accepted');
+    const items = Q.items, blocked = new Set(Q.blocked);
+    const urgent = items.filter((i) => i.score >= 8 && !blocked.has(i.id));
+    const need = items.filter((i) => i.score >= 5 && !blocked.has(i.id));
+    const bring = need.reduce((s, i) => s + (i.amount_to_bring || 0), 0);
+    const tech = Q.blocked.length;
+    const S = R?.summary;
+    const tripsVal = S ? `${S.trips}<small>рейсов</small>` : '<span class="skel" style="display:block;width:90px;height:26px"></span>';
+    const tripsSub = S ? `${S.today} банкоматов · ${fmtKm(S.distance_km)} по дорогам · ${fmtMin(S.duration_min)}` : 'считаем маршруты по дорогам…';
     document.getElementById('kpis').innerHTML = `
-      <div class="kpi danger"><div class="label">Нужно сегодня (срочность 8–10)</div><div class="value">${today.length}</div><div class="sub">деньги кончатся в течение ~12 ч</div></div>
-      <div class="kpi warn"><div class="label">Нужна инкассация (≥ 5)</div><div class="value">${soon.length}</div><div class="sub">в ближайшие ~2 суток</div></div>
-      <div class="kpi"><div class="label">Довезти наличных (≥ 5)</div><div class="value">${fmtM(bring)}</div><div class="sub">до рекомендованной загрузки</div></div>
-      <div class="kpi"><div class="label">Рейсов</div><div class="value">${DATA.trips.length}</div><div class="sub">${DATA.trips.reduce((s, t) => s + t.stops.length, 0)} остановок</div></div>
-      <div class="kpi"><div class="label">Нужен техник</div><div class="value">${tech.length}</div><div class="sub">офлайн, диспенсер, кассеты INOP</div></div>
-      <div class="kpi"><div class="label">Принято в работу</div><div class="value">${accepted.length}</div><div class="sub">сравним с фактической загрузкой</div></div>`;
+      <div class="kpi glow k-red"><div class="lab"><span class="ico">${ic('alert')}</span>Срочно сегодня</div>
+        <div class="val">${urgent.length}<small>банкоматов</small></div><div class="sub">деньги кончатся в ближайшие ~12 ч${tech ? ` · ещё ${tech} ждут техника` : ''}</div></div>
+      <div class="kpi glow k-amber"><div class="lab"><span class="ico">${ic('clock')}</span>Нужна инкассация</div>
+        <div class="val">${need.length}<small>банкоматов</small></div><div class="sub">срочность ≥ 5, в ближайшие ~2 суток</div></div>
+      <div class="kpi glow k-blue"><div class="lab"><span class="ico">${ic('truck')}</span>Рейсы на сегодня</div>
+        <div class="val">${tripsVal}</div><div class="sub">${tripsSub}</div></div>
+      <div class="kpi glow k-green"><div class="lab"><span class="ico">${ic('cash')}</span>Довезти наличных</div>
+        <div class="val">${fmtM(S ? S.today_amount : bring)}</div><div class="sub">${S ? `сегодняшними рейсами · всего по очереди ${fmtM(bring)}` : 'по банкоматам со срочностью ≥ 5'}</div></div>`;
   }
 
   function renderBanner() {
     const el = document.getElementById('banner');
-    if (!SETTINGS || !SETTINGS.missing.length) { el.innerHTML = ''; return; }
-    const names = SETTINGS.items.filter((i) => SETTINGS.missing.includes(i.key)).map((i) => i.label.toLowerCase()).join(', ');
-    el.innerHTML = `<div class="banner"><i data-lucide="info" style="width:16px;flex-shrink:0"></i><div>Цикл загрузки сейчас — ${SETTINGS.values.default_cycle_days} дн. по умолчанию:
-      не заданы ${escapeHtml(names)}. С ними система посчитает оптимальный цикл (сколько класть, чтобы выезды и «замороженные» деньги стоили банку меньше всего).
-      <a href="/dashboard/savings.html#settings">Задать параметры</a></div></div>`;
+    const parts = [];
+    if (SETTINGS && SETTINGS.missing && SETTINGS.missing.length) {
+      const names = SETTINGS.items.filter((i) => SETTINGS.missing.includes(i.key)).map((i) => i.label.toLowerCase()).join(', ');
+      parts.push(`Цикл загрузки — ${SETTINGS.values.default_cycle_days} дн. по умолчанию: не заданы ${escapeHtml(names)}. <a href="/dashboard/savings.html#settings">Задать параметры</a>`);
+    }
+    const straight = (R?.trips || []).filter((t) => t.routing_provider !== 'osrm').length;
+    if (straight) parts.push(`${straight} рейс(ов) посчитаны без дорожной карты (сервис маршрутов не ответил) — нажмите «Пересчитать».`);
+    el.innerHTML = parts.length ? `<div class="banner">${ic('alert')}<div>${parts.join('<br>')}</div></div>` : '';
+  }
+
+  // ── Очередь ──
+  function whenCls(h) { return h == null ? '' : h < 12 ? 'red' : h < 48 ? 'amber' : ''; }
+  function planCell(it, p, isBlocked) {
+    if (isBlocked) return `<span class="tag red">${ic('wrench')}сначала ремонт</span>`;
+    if (!p) return R ? '<span class="tag" title="Нет свежего опроса BTech или агент offline — в рейсы не включён">не в рейсах</span>' : '<span class="skel" style="width:90px"></span>';
+    if (p.visit === 'срочно') return `<span class="tag red">${ic('truck')}сегодня · ${fmtT(p.eta)}</span>`;
+    if (p.visit === 'попутно') return `<span class="tag blue">${ic('truck')}попутно · ${fmtT(p.eta)}</span>`;
+    if (p.visit === 'без маршрута') return `<span class="tag amber">нет маршрута</span>`;
+    return `<span class="tag">${fmtD(p.visit_date)}</span>`;
   }
 
   function renderList() {
     const items = filtered();
+    document.getElementById('nList').textContent = items.length;
     const el = document.getElementById('tab-list');
     if (!items.length) {
-      el.innerHTML = `<div class="empty">${DATA.items.length ? 'Под фильтр ничего не попало.' : 'Рекомендаций пока нет: нужны данные сборщика BTech (AUTH_USERNAME / AUTH_PASSWORD в .env).'}</div>`;
+      el.innerHTML = `<div class="empty"><b>${Q.items.length ? 'Ничего не найдено' : 'Рекомендаций пока нет'}</b>${Q.items.length ? 'Измените фильтр срочности, вилоят или поиск.' : 'Нужны данные сборщика BTech.'}</div>`;
       return;
     }
+    const plan = planByRec(), blocked = new Set(Q.blocked);
     el.innerHTML = `<table><thead><tr>
-      <th></th><th>Банкомат</th><th>Доступно / ёмкость</th><th>Деньги кончатся</th><th>Крайний срок</th>
-      <th>Загрузить до</th><th>Довезти</th><th>Спрос / сутки</th><th>Рейс</th><th></th></tr></thead><tbody>
+      <th style="width:60px">Срочн.</th><th>Банкомат</th><th>Остаток</th><th>Деньги кончатся</th><th>Довезти</th><th>Когда</th><th style="width:120px"></th></tr></thead><tbody>
       ${items.map((it) => {
         const pct = it.capacity_uzs ? Math.min(100, it.available_uzs / it.capacity_uzs * 100) : 0;
-        const cls = pct < 20 ? 'low' : pct < 40 ? 'mid' : '';
-        const blocked = DATA.blocked.includes(it.id);
+        const p = plan[it.id];
         return `<tr class="row${openRow === it.id ? ' open' : ''}" data-id="${it.id}">
           <td><div class="score s${it.score}">${it.score}</div></td>
-          <td><div class="tid">${atmLink(it.tid, {id: it.atm_id, tid: it.tid})} ${it.needs_technician ? '<span class="chip tech">техник</span>' : ''}</div>
-              <div class="addr">${escapeHtml(it.address || '')}</div>
-              <div class="addr">${escapeHtml([it.region, it.branch].filter(Boolean).join(' · '))}</div></td>
-          <td class="num"><div class="big">${fmtM(it.available_uzs)}</div><div class="muted">из ${fmtM(it.capacity_uzs)}</div><div class="bar ${cls}"><span style="width:${pct}%"></span></div></td>
-          <td class="num big">${fmtH(it.hours_to_empty)}</td>
-          <td class="num">${fmtDT(it.due_at)}</td>
-          <td class="num"><div class="big">${fmtM(it.load_uzs)}</div><div class="notes">${notesHtml(it.notes)}</div>
-              <div class="muted" style="font-size:11px;margin-top:3px">${it.cycle_days ? `на ${(+it.cycle_days).toFixed(1).replace('.', ',')} дн.` : ''}</div></td>
-          <td class="num big">${it.amount_to_bring == null ? '—' : it.amount_to_bring < 1e6 ? '<span class="muted" style="font-weight:600">не нужно</span>' : fmtM(it.amount_to_bring)}</td>
-          <td class="num">${fmtM(it.demand_per_day)}<div class="muted" style="font-size:11px">${METHOD[it.method] || '—'}</div></td>
-          <td>${blocked ? '<span class="chip tech">сначала ремонт</span>' : it.trip_label ? `<span class="chip gray">${escapeHtml(it.trip_label)}</span>` : '<span class="muted">—</span>'}</td>
-          <td>${it.status === 'accepted'
-            ? `<button class="btn ok" data-act="open" data-id="${it.id}" title="Отменить принятие">✓ Принято</button>`
-            : `<button class="btn primary" data-act="accepted" data-id="${it.id}">Принять</button>`}</td>
+          <td><div class="tid">${link(it.tid, it.atm_id)}${it.needs_technician ? `<span class="tag red">${ic('wrench')}техник</span>` : ''}</div>
+              <div class="addr" title="${escapeHtml(it.address || '')}">${escapeHtml([it.region, it.address].filter(Boolean).join(' · '))}</div></td>
+          <td class="num"><div class="meter"><div class="bar ${pct < 20 ? 'low' : pct < 40 ? 'mid' : ''}"><span style="width:${pct}%"></span></div>
+              <span><span class="strong">${fmtM(it.available_uzs)}</span> <span style="color:var(--faint)">/ ${fmtM(it.capacity_uzs)}</span></span></div></td>
+          <td class="num"><span class="when ${whenCls(it.hours_to_empty)}">${fmtH(it.hours_to_empty)}</span></td>
+          <td class="num strong">${it.amount_to_bring == null ? '—' : it.amount_to_bring < 1e6 ? '<span style="color:var(--faint);font-weight:500">не нужно</span>' : fmtM(it.amount_to_bring)}</td>
+          <td>${planCell(it, p, blocked.has(it.id))}</td>
+          <td style="text-align:right">${it.status === 'accepted'
+            ? `<button class="btn sm ok" data-act="open" data-id="${it.id}" title="Отменить принятие">${ic('check')}Принято</button>`
+            : `<button class="btn sm primary" data-act="accepted" data-id="${it.id}">Принять</button>`}</td>
         </tr>
-        <tr class="detail"><td></td><td colspan="9"><div class="reasons"><b style="font-size:12px">Почему срочность ${it.score}:</b>
-          <ul>${it.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
-          <div class="muted" style="font-size:12px">Рекомендация от ${fmtDT(it.created_at)} · данные BTech ${fmtDT(it.polled_at)} · общий остаток ${fmtM(it.balance_uzs)}
-          ${it.accepted_by ? ` · принял ${escapeHtml(it.accepted_by)} ${fmtDT(it.accepted_at)}` : ''}</div></div></td></tr>`;
-      }).join('')}</tbody></table>`;
+        <tr class="detail"><td colspan="7">
+          <div class="det-grid">
+            <div><div class="k">Загрузить до</div><div class="v num">${fmtM(it.load_uzs)}${it.cycle_days ? ` <span style="color:var(--muted);font-weight:500">на ${(+it.cycle_days).toFixed(1).replace('.', ',')} дн.</span>` : ''}</div></div>
+            <div><div class="k">Крайний срок загрузки</div><div class="v num">${fmtDT(it.due_at)}</div></div>
+            <div><div class="k">Спрос в сутки</div><div class="v num">${fmtM(it.demand_per_day)} <span style="color:var(--muted);font-weight:500">${METHOD[it.method] || ''}</span></div></div>
+            <div><div class="k">Рейс</div><div class="v">${p && p.trip_label ? escapeHtml(p.trip_label) + (p.drive_km != null ? ` · ${fmtKm(p.drive_km)} от филиала` : '') : '—'}</div></div>
+          </div>
+          ${notesTags(it.notes) ? `<div class="notes" style="margin-bottom:10px">${notesTags(it.notes)}</div>` : ''}
+          <ul class="why">${it.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
+          <div style="color:var(--faint);font-size:12px;margin-top:8px">Данные BTech ${fmtDT(it.polled_at)}${it.accepted_by ? ` · принял ${escapeHtml(it.accepted_by)} ${fmtDT(it.accepted_at)}` : ''}</div>
+        </td></tr>`;
+      }).join('')}</tbody></table>
+      <div class="foot"><span>${items.length} банкоматов</span><span>Нажмите на строку — подробности и причины срочности</span></div>`;
+  }
+
+  // ── Рейсы ──
+  function tripsFiltered() {
+    const reg = document.getElementById('region').value;
+    const q = document.getElementById('q').value.trim().toLowerCase();
+    return (R?.trips || []).filter((t) => (!reg || (t.stops || []).some((s) => (Q.items.find((i) => i.id === s.rec_id) || {}).region === reg)) &&
+      (!q || [t.label, t.branch?.address, ...t.stops.map((s) => s.tid + ' ' + (s.address || ''))].join(' ').toLowerCase().includes(q)));
   }
 
   function renderTrips() {
-    const reg = document.getElementById('region').value;
-    const trips = DATA.trips.filter((t) => !reg || t.region === reg);
     const el = document.getElementById('tripList');
+    if (!R) { el.innerHTML = '<div class="panel" style="padding:18px"><div class="skel"></div><div class="skel" style="width:70%"></div><div class="skel" style="width:50%"></div></div>'; return; }
+    const trips = tripsFiltered();
+    document.getElementById('nTrips').textContent = R.trips.length;
     if (!trips.length) {
-      el.innerHTML = `<div class="empty">Рейсов нет: нет банкоматов со срочностью ≥ ${DATA.route_min_score} или не загружен реестр филиалов с «Инкассация = 1».</div>`;
-      drawTrip(null); return;
+      el.innerHTML = `<div class="panel empty"><b>Рейсов нет</b>На сегодня нет банкоматов, которым деньги нужны в ближайшие сутки.</div>`;
+      document.getElementById('route').innerHTML = ''; drawTrip(null); return;
     }
-    el.innerHTML = trips.map((t, i) => `<div class="trip" data-i="${DATA.trips.indexOf(t)}">
-      <h3><div class="score s${t.max_score}" style="width:28px;height:28px;font-size:13px;border-radius:9px">${t.max_score}</div>${escapeHtml(t.label)}</h3>
-      <div class="meta"><span><b>${t.planned_date ? new Date(t.planned_date).toLocaleDateString('ru-RU') : '—'}</b></span>
-        <span>${t.stops.length} ост.</span><span>${(t.distance_km || 0).toFixed(1).replace('.', ',')} км</span><span>~${((t.est_time_min || 0) / 60).toFixed(1).replace('.', ',')} ч</span>
-        <span>довезти <b>${fmtM(t.amount_to_bring)}</b></span></div>
-      <div class="meta">Выезд: ${escapeHtml(t.departure_branch.address || t.departure_branch.name || '')}</div>
-      <div class="meta">${t.branch_cash_uzs == null ? 'Остаток кассы филиала не загружен'
-        : t.branch_cash_short ? `<span class="warn-txt">В кассе филиала ${fmtM(t.branch_cash_uzs)} — меньше, чем нужно довезти</span>`
-        : `В кассе филиала ${fmtM(t.branch_cash_uzs)} — хватает`}</div>
-      <ol class="stops">${t.stops.map((s) => `<li><b>${atmLink(s.tid, {id: s.atm_id, tid: s.tid})}</b> · срочность ${s.score} · довезти ${fmtM(s.amount_to_bring)} <span class="muted">${escapeHtml(s.address || '')}</span></li>`).join('')}</ol>
-    </div>`).join('');
-    drawTrip(DATA.trips.indexOf(trips[0]));
+    if (!trips.some((t) => t.key === activeKey)) activeKey = trips[0].key;
+    el.innerHTML = trips.map((t) => {
+      const sc = Math.max(...t.stops.map((s) => s.score || 0));
+      const cash = t.branch_cash_uzs == null ? '' : t.branch_cash_short
+        ? `<div class="cash warn">${ic('alert')}В кассе ${fmtM(t.branch_cash_uzs)} — меньше, чем везти</div>`
+        : `<div class="cash" style="color:var(--green)">${ic('check')}В кассе филиала хватает</div>`;
+      return `<div class="trip${t.key === activeKey ? ' glow' : ''}" data-key="${t.key}" style="--a1:#93c5fd;--a2:#2563eb"><div class="in">
+        <h3><span class="score s${sc}">${sc}</span><span>${escapeHtml(t.label)}</span></h3>
+        <div class="reg">${escapeHtml(t.region || '')} · ${fmtT(t.start_at)}–${fmtT(t.end_at)}</div>
+        <div class="stats"><div>Точек<b>${t.stops.length}</b></div><div>Дорога<b>${fmtKm(t.distance_km)}</b></div>
+          <div>В пути<b>${fmtMin(t.drive_min)}</b></div><div>Везти<b>${fmtM(t.amount_to_bring)}</b></div></div>${cash}
+      </div></div>`;
+    }).join('');
+    selectTrip(activeKey);
   }
 
-  function drawTrip(i) {
-    if (!map) {
-      map = L.map('map').setView([41.31, 69.28], 7);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
-    }
+  function ensureMap() {
+    if (map || !window.L) return;
+    map = L.map('map', { zoomControl: true }).setView([41.31, 69.28], 7);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+  }
+
+  function drawTrip(t, geometry) {
+    ensureMap(); if (!map) return;
     if (layer) layer.remove();
     layer = L.layerGroup().addTo(map);
-    document.querySelectorAll('.trip').forEach((el) => el.classList.toggle('active', +el.dataset.i === i));
-    if (i == null) return;
-    const t = DATA.trips[i];
-    const line = (t.geometry || []).map((p) => [p.lat, p.lon]);
-    if (line.length) L.polyline(line, { color: '#2563eb', weight: 4, opacity: .75, dashArray: t.routing_provider === 'osrm' ? null : '6 6' }).addTo(layer);
-    const dep = t.departure_branch;
-    if (dep.lat != null) L.circleMarker([dep.lat, dep.lon], { radius: 9, color: '#7c3aed', fillOpacity: .9 }).bindTooltip('Филиал: ' + (dep.address || '')).addTo(layer);
+    if (!t) return;
+    const line = (geometry || t.geometry || []).map((p) => [p.lat, p.lon]);
+    if (line.length) {
+      L.polyline(line, { color: '#ffffff', weight: 8, opacity: .9 }).addTo(layer);
+      L.polyline(line, { color: '#2563eb', weight: 4.5, opacity: .95 }).addTo(layer);
+    }
+    const b = t.branch;
+    L.marker([b.lat, b.lon], { icon: L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
+      html: '<div style="width:30px;height:30px;border-radius:10px;background:#7c3aed;color:#fff;display:grid;place-items:center;font:800 12px Inter,sans-serif;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)">Ф</div>' }) })
+      .bindTooltip('Филиал выезда: ' + escapeHtml(b.address || b.name || '')).addTo(layer);
     t.stops.forEach((s, k) => {
-      const color = s.score >= 8 ? '#d92d20' : s.score >= 6 ? '#f79009' : '#fdb022';
-      L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', html: `<div style="background:${color};color:#fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font:800 12px Inter,sans-serif;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3)">${k + 1}</div>` }) })
-        .bindTooltip(`${escapeHtml(s.tid)} · срочность ${s.score} · довезти ${fmtM(s.amount_to_bring)}`).addTo(layer);
+      const c = (s.score || 0) >= 8 ? '#dc2626' : (s.score || 0) >= 6 ? '#f97316' : '#2563eb';
+      L.marker([s.lat, s.lon], { icon: L.divIcon({ className: '', iconSize: [26, 26], iconAnchor: [13, 13],
+        html: `<div style="width:26px;height:26px;border-radius:50%;background:${c};color:#fff;display:grid;place-items:center;font:800 12px Inter,sans-serif;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)">${k + 1}</div>` }) })
+        .bindTooltip(`${k + 1}. ${escapeHtml(String(s.tid))} · приезд ${fmtT(s.eta)} · везти ${fmtM(s.amount_to_bring)}`).addTo(layer);
     });
-    const pts = [...line, ...t.stops.map((s) => [s.lat, s.lon])];
-    if (pts.length) map.fitBounds(pts, { padding: [30, 30] });
-    setTimeout(() => map.invalidateSize(), 50);
+    const pts = [...line, [b.lat, b.lon], ...t.stops.map((s) => [s.lat, s.lon])];
+    map.invalidateSize();
+    map.fitBounds(pts, { padding: [36, 36] });
+    lastBounds = pts;
+    setTimeout(() => { map.invalidateSize(); map.fitBounds(pts, { padding: [36, 36] }); }, 80);
+  }
+
+  async function selectTrip(key) {
+    activeKey = key;
+    document.querySelectorAll('.trip').forEach((el) => el.classList.toggle('glow', el.dataset.key === key));
+    const t = R.trips.find((x) => x.key === key); if (!t) return;
+    drawTrip(t);
+    renderRoute(t, detailCache[key]);
+    if (!detailCache[key]) {
+      try {
+        const r = await fetch(`/api/incassation/route-plan/detail?key=${encodeURIComponent(key)}`);
+        if (r.ok) detailCache[key] = await r.json();
+      } catch (e) { /* покажем без поворотов */ }
+      if (activeKey === key) { renderRoute(t, detailCache[key]); if (detailCache[key]) drawTrip(t, detailCache[key].geometry); }
+    }
+  }
+
+  function renderRoute(t, d) {
+    const legs = d?.legs || [];
+    const legHtml = (i) => {
+      const l = legs[i];
+      if (!d) return `<div class="leg"><span class="skel" style="display:inline-block;width:160px;margin:4px 0"></span></div>`;
+      if (!l) return '';
+      return `<details class="leg"><summary>${ic('chev')}${fmtKm(l.km)} · ${fmtMin(l.min)}${l.steps.length ? ` · ${l.steps.length} манёвров` : ''}</summary>
+        ${l.steps.length ? `<ol>${l.steps.map((s) => `<li>${escapeHtml(s.text)}<span>${s.km >= 1 ? s.km.toFixed(1).replace('.', ',') + ' км' : Math.round(s.km * 1000) + ' м'}</span></li>`).join('')}</ol>` : ''}</details>`;
+    };
+    const b = t.branch;
+    const stopsHtml = t.stops.map((s, i) => `${legHtml(i)}
+      <div class="tl"><div class="pin ${(s.score || 0) >= 8 ? 'urg' : ''}">${i + 1}</div>
+        <div class="row1"><span class="t">${fmtT(s.eta)}</span><span class="name">Банкомат ${link(s.tid, s.atm_id)}</span>
+          ${s.visit === 'попутно' ? '<span class="tag blue">попутно</span>' : '<span class="tag red">срочно</span>'}
+          ${s.serial ? `<span style="color:var(--faint);font-size:12px">сер. ${escapeHtml(s.serial)}</span>` : ''}</div>
+        <div class="ad">${escapeHtml(s.address || '')}</div>
+        <div class="load"><span class="tag green">${ic('cash')}довезти ${fmtM(s.amount_to_bring)}</span>
+          <span class="tag">загрузить до ${fmtM(s.load_uzs)}</span>${notesTags(s.notes)}</div>
+      </div>`).join('');
+    const km = d ? d.distance_km : t.distance_km, mins = d ? d.drive_min : t.drive_min;
+    document.getElementById('route').innerHTML = `
+      <div class="rhead"><div><h2>${escapeHtml(t.label)}</h2>
+        <div class="sum">${t.stops.length} банкоматов · ${fmtKm(km)} по дорогам · в пути ${fmtMin(mins)} · весь рейс ${fmtMin(t.duration_min)} с обслуживанием · везти ${fmtM(t.amount_to_bring)}</div></div>
+        <div class="spacer"></div>
+        <div class="actions">
+          <a class="btn sm" href="/api/incassation/route-plan/export.xlsx?keys=${encodeURIComponent(t.key)}">${ic('excel')}Excel</a>
+          <button class="btn sm" data-print="${t.key}">${ic('print')}Печать</button>
+          ${d ? `<a class="btn sm" href="${d.links.yandex}" target="_blank" rel="noopener">${ic('nav')}Яндекс</a>
+                 <a class="btn sm" href="${d.links.google}" target="_blank" rel="noopener" title="${d.links.google_truncated ? 'Google принимает до 10 точек' : ''}">${ic('nav')}Google</a>` : ''}
+        </div></div>
+      <div class="timeline">
+        <div class="tl"><div class="pin base">Ф</div><div class="row1"><span class="t">${fmtT(t.start_at)}</span><span class="name">Выезд из филиала ${escapeHtml(b.local_code || '')}</span></div>
+          <div class="ad">${escapeHtml(b.address || '')}</div></div>
+        ${stopsHtml}
+        ${legHtml(t.stops.length)}
+        <div class="tl"><div class="pin base">Ф</div><div class="row1"><span class="t">${fmtT(t.end_at)}</span><span class="name">Возврат в филиал</span></div></div>
+        ${d && d.provider !== 'osrm' ? '<div class="banner" style="margin:10px 0 0">Сервис маршрутов не ответил — расстояния оценочные, поворотов нет. Попробуйте позже.</div>' : ''}
+      </div>`;
+  }
+
+  function printTrip(key) {
+    const t = R.trips.find((x) => x.key === key), d = detailCache[key];
+    if (!t) return;
+    const legs = d?.legs || [];
+    const w = window.open('', '_blank');
+    const row = (s, i) => `<tr><td>${i + 1}</td><td><b>${escapeHtml(String(s.tid))}</b><br><small>${escapeHtml(s.serial || '')}</small></td>
+      <td>${escapeHtml(s.address || '')}<br><small>${(+s.lat).toFixed(6)}, ${(+s.lon).toFixed(6)}</small></td><td>${fmtT(s.eta)}</td>
+      <td>${legs[i] ? fmtKm(legs[i].km) + '<br>' + fmtMin(legs[i].min) : ''}</td><td><b>${fmtM(s.amount_to_bring)}</b><br><small>до ${fmtM(s.load_uzs)}</small></td>
+      <td>${Object.entries(s.notes || {}).filter(([, c]) => +c).sort((a, b) => b[0] - a[0]).map(([n, c]) => `${(+n).toLocaleString('ru-RU')} × ${c}`).join('<br>')}</td><td style="width:110px"></td></tr>`;
+    w.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Маршрутный лист ${escapeHtml(t.label)}</title>
+      <style>body{font:13px/1.45 -apple-system,Segoe UI,Arial,sans-serif;margin:24px;color:#111}h1{font-size:19px;margin:0 0 4px}
+      .s{color:#555;margin-bottom:14px}table{border-collapse:collapse;width:100%;margin:10px 0 18px}th,td{border:1px solid #bbb;padding:6px 8px;text-align:left;vertical-align:top}
+      th{background:#eef2ff;font-size:12px}small{color:#666}h2{font-size:15px;margin:18px 0 6px}ol{margin:4px 0 12px 20px;padding:0}li{margin:2px 0}
+      .leg{font-weight:700;margin-top:10px}.sig{display:flex;gap:40px;margin-top:28px}.sig div{flex:1;border-top:1px solid #333;padding-top:4px;font-size:12px}
+      @media print{body{margin:10mm}h2{page-break-before:auto}}</style></head><body>
+      <h1>Маршрутный лист: ${escapeHtml(t.label)}</h1>
+      <div class="s">Выезд из филиала ${escapeHtml(t.branch.local_code || '')}: ${escapeHtml(t.branch.address || '')}<br>
+      Старт ${fmtT(t.start_at)} · возврат ~${fmtT(t.end_at)} · ${fmtKm(d ? d.distance_km : t.distance_km)} по дорогам · ${t.stops.length} банкоматов · везти всего <b>${fmtM(t.amount_to_bring)}</b></div>
+      <table><thead><tr><th>№</th><th>TID</th><th>Адрес</th><th>Приезд</th><th>Отрезок</th><th>Довезти</th><th>Купюры</th><th>Отметка</th></tr></thead>
+      <tbody>${t.stops.map(row).join('')}</tbody></table>
+      ${legs.length ? `<h2>Подробный маршрут по дорогам</h2>${legs.map((l) => `<div class="leg">${escapeHtml(l.from)} → ${escapeHtml(l.to)} · ${fmtKm(l.km)}, ~${fmtMin(l.min)}</div>
+        <ol>${l.steps.map((s) => `<li>${escapeHtml(s.text)} <small>(${s.km >= 1 ? s.km.toFixed(1) + ' км' : Math.round(s.km * 1000) + ' м'})</small></li>`).join('')}</ol>`).join('')}` : ''}
+      <div class="sig"><div>Старший инкассатор</div><div>Водитель</div><div>Кассир филиала</div></div>
+      <script>window.onload=()=>window.print()<\/script></body></html>`);
+    w.document.close();
+  }
+
+  // ── Загрузка ──
+  async function loadRoutes(refresh = false) {
+    try {
+      const r = await fetch(`/api/incassation/route-plan${refresh ? '?refresh=true' : ''}`);
+      if (!r.ok) throw new Error(r.status);
+      R = await r.json(); detailCache = {};
+    } catch (e) { R = R || { trips: [], atms: [], summary: null }; }
+    document.getElementById('nTrips').textContent = R.trips.length;
+    document.getElementById('exportAll').style.display = R.trips.length ? '' : 'none';
+    renderKpis(); renderBanner(); renderList();
+    if (tab === 'trips') renderTrips();
   }
 
   async function load() {
     const [q, s] = await Promise.all([
-      fetch(`${API}/api/incassation/queue?min_score=1&route_min_score=5`).then((r) => r.json()),
-      fetch(`${API}/api/settings/economics`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch('/api/incassation/queue?min_score=1&trips=false').then((r) => r.json()),
+      fetch('/api/settings/economics').then((r) => r.ok ? r.json() : null).catch(() => null),
     ]);
-    DATA = q; SETTINGS = s;
-    const regions = [...new Set(DATA.items.map((i) => i.region).filter(Boolean))].sort();
-    const sel = document.getElementById('region'); const cur = sel.value;
+    Q = q; SETTINGS = s;
+    const regions = [...new Set(Q.items.map((i) => i.region).filter(Boolean))].sort();
+    const sel = document.getElementById('region'), cur = sel.value;
     sel.innerHTML = '<option value="">Все вилояты</option>' + regions.map((r) => `<option ${r === cur ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('');
-    const last = DATA.items.map((i) => i.polled_at).filter(Boolean).sort().pop();
-    document.getElementById('fresh').textContent = last ? `Данные BTech на ${fmtDT(last)} · обновляется после каждого опроса` : 'Нет данных BTech';
-    renderBanner(); renderKpis(); renderList();
-    if (document.getElementById('tab-trips').style.display !== 'none') renderTrips();
-    lucide.createIcons();
+    const last = Q.items.map((i) => i.polled_at).filter(Boolean).sort().pop();
+    const age = last ? (Date.now() - new Date(last)) / 36e5 : null;
+    document.getElementById('fresh').textContent = last ? `Данные BTech на ${fmtDT(last)}` : 'Нет данных BTech';
+    document.getElementById('freshDot').classList.toggle('stale', age == null || age > 3);
+    document.getElementById('nTech').textContent = Q.blocked.length;
+    renderKpis(); renderBanner(); renderList();
   }
 
+  // ── События ──
   document.getElementById('tab-list').addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-act]');
     if (btn) {
-      e.stopPropagation();
-      btn.disabled = true;
-      const r = await fetch(`${API}/api/incassation/queue/${btn.dataset.id}/status`, {
+      e.stopPropagation(); btn.disabled = true;
+      const r = await fetch(`/api/incassation/queue/${btn.dataset.id}/status`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: btn.dataset.act }) });
       if (!r.ok) alert((await r.json()).detail || 'Не удалось');
       await load(); return;
     }
+    if (e.target.closest('a')) return;
     const row = e.target.closest('tr.row');
     if (row) { openRow = openRow === +row.dataset.id ? null : +row.dataset.id; renderList(); }
   });
   document.getElementById('tripList').addEventListener('click', (e) => {
-    const t = e.target.closest('.trip'); if (t) drawTrip(+t.dataset.i);
+    if (e.target.closest('a')) return;
+    const t = e.target.closest('.trip'); if (t) selectTrip(t.dataset.key);
   });
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    document.getElementById('tab-list').style.display = b.dataset.tab === 'list' ? '' : 'none';
-    document.getElementById('tab-trips').style.display = b.dataset.tab === 'trips' ? '' : 'none';
-    if (b.dataset.tab === 'trips') renderTrips();
-  }));
-  ['minScore', 'q'].forEach((id) => document.getElementById(id).addEventListener('input', renderList));
-  document.getElementById('region').addEventListener('change', () => { renderList(); if (document.getElementById('tab-trips').style.display !== 'none') renderTrips(); });
+  document.getElementById('route').addEventListener('click', (e) => {
+    const p = e.target.closest('[data-print]'); if (p) printTrip(p.dataset.print);
+  });
+  document.getElementById('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    tab = b.dataset.tab;
+    document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
+    document.getElementById('tab-list').style.display = tab === 'list' ? '' : 'none';
+    document.getElementById('tab-trips').style.display = tab === 'trips' ? '' : 'none';
+    document.getElementById('scoreSeg').style.display = tab === 'list' ? '' : 'none';
+    if (tab === 'trips') renderTrips();
+  });
+  document.getElementById('scoreSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    minScore = b.dataset.min === 'tech' ? 'tech' : +b.dataset.min;
+    document.querySelectorAll('#scoreSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    renderList();
+  });
+  const rerender = () => { renderList(); if (tab === 'trips') renderTrips(); };
+  document.getElementById('q').addEventListener('input', rerender);
+  document.getElementById('region').addEventListener('change', rerender);
+  document.getElementById('exportAll').addEventListener('click', async (e) => {
+    const b = e.currentTarget, html = b.innerHTML;
+    b.disabled = true; b.innerHTML = `<svg class="i spin"><use href="#i-refresh"/></svg>Готовлю маршрутные листы…`;
+    try {
+      const r = await fetch('/api/incassation/route-plan/export.xlsx');
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `Маршруты_инкассации_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) { alert('Не удалось выгрузить: ' + err.message); }
+    b.disabled = false; b.innerHTML = html;
+  });
   document.getElementById('refresh').addEventListener('click', async (e) => {
-    e.currentTarget.disabled = true;
-    await fetch(`${API}/api/incassation/queue/refresh`, { method: 'POST' });
-    await load(); e.currentTarget.disabled = false;
+    const b = e.currentTarget; b.disabled = true; b.querySelector('svg').classList.add('spin');
+    await fetch('/api/incassation/queue/refresh', { method: 'POST' }).catch(() => {});
+    await load(); await loadRoutes(true);
+    b.disabled = false; b.querySelector('svg').classList.remove('spin');
   });
-  load();
-  setInterval(load, 5 * 60 * 1000);
+
+  load().then(() => loadRoutes());
+  setInterval(() => { load(); loadRoutes(); }, 5 * 60 * 1000);
 </script>
 <script src="/dashboard/js/auth-nav.js"></script>
 </body>

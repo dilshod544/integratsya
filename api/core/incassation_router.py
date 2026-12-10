@@ -575,31 +575,77 @@ def _clean_osrm_points(points: Sequence[Dict[str, Any]]) -> List[Dict[str, float
     return cleaned
 
 
+_curl_only = False   # Python-SSL не договорился с OSRM — дальше сразу через curl
+
+
+def _fetch_json(url: str, timeout: int = 15, attempts: int = 3) -> Optional[Dict[str, Any]]:
+    """GET JSON с OSRM. Сначала urllib; если TLS не сходится (старый LibreSSL в Python 3.9
+    на macOS не договаривается с router.project-osrm.org) — системный curl, шифрование
+    не отключаем. 429 / сбой сети — повтор с паузой (публичный OSRM ограничивает частоту)."""
+    global _curl_only
+    import ssl
+    import subprocess
+    import time as _time
+
+    last_exc: Any = None
+    for attempt in range(attempts):
+        if attempt:
+            _time.sleep(1.0 * attempt)
+        if not _curl_only:
+            try:
+                try:
+                    import certifi
+                    ctx = ssl.create_default_context(cafile=certifi.where())
+                except Exception:
+                    ctx = ssl.create_default_context()  # системные сертификаты; проверку не отключаем
+                req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
+                # Corporate HTTPS_PROXY often returns 403 on CONNECT to OSRM; talk to it directly.
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                     urllib.request.HTTPSHandler(context=ctx))
+                with opener.open(req, timeout=timeout) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                last_exc = exc
+                if exc.code in (429, 502, 503, 504):
+                    continue
+                try:
+                    return json.loads(exc.read().decode("utf-8"))   # OSRM отдаёт ошибку JSON-ом (NoRoute и т.п.)
+                except Exception:  # noqa: BLE001
+                    return None
+            except (urllib.error.URLError, ssl.SSLError) as exc:
+                last_exc = exc
+                if "SSL" in str(exc) or isinstance(exc, ssl.SSLError):
+                    _curl_only = True
+                    log.info("OSRM: TLS из Python не работает (%s) — переключаюсь на curl", exc)
+                else:
+                    continue
+            except (TimeoutError, json.JSONDecodeError, OSError) as exc:
+                last_exc = exc
+                continue
+        try:
+            out = subprocess.run(
+                ["curl", "-sS", "--noproxy", "*", "--max-time", str(timeout), "-A", "bank-intelligence/1.0",
+                 "-w", "\n%{http_code}", url],
+                capture_output=True, text=True, timeout=timeout + 5, check=False,
+            )
+            body, _, code = out.stdout.rpartition("\n")
+            if code in ("429", "502", "503", "504") or out.returncode:
+                last_exc = f"curl rc={out.returncode} http={code} {out.stderr.strip()[:120]}"
+                continue
+            return json.loads(body)
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
+            last_exc = exc
+    log.warning("OSRM unavailable: %s", last_exc)
+    return None
+
+
 def _osrm_geometry(points: Sequence[Dict[str, Any]], timeout: int = 15) -> Tuple[Optional[List[Dict[str, float]]], Optional[float]]:
     pts = _clean_osrm_points(points)
     if len(pts) < 2:
         return None, None
     coords = ";".join(f"{p['lon']},{p['lat']}" for p in pts)
-    url = f"{OSRM_BASE}/route/v1/driving/{coords}?overview=full&geometries=geojson&steps=false"
-    try:
-        import ssl
-        try:
-            import certifi
-            ctx = ssl.create_default_context(cafile=certifi.where())
-        except Exception:
-            ctx = ssl.create_default_context()  # системные сертификаты; проверку не отключаем
-        req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
-        # Corporate HTTPS_PROXY often returns 403 on CONNECT to OSRM; talk to it directly.
-        opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            urllib.request.HTTPSHandler(context=ctx),
-        )
-        with opener.open(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
-        log.warning("OSRM unavailable: %s", exc)
-        return None, None
-    if payload.get("code") != "Ok" or not payload.get("routes"):
+    payload = _fetch_json(f"{OSRM_BASE}/route/v1/driving/{coords}?overview=full&geometries=geojson&steps=false", timeout)
+    if not payload or payload.get("code") != "Ok" or not payload.get("routes"):
         return None, None
     route = payload["routes"][0]
     geometry = [
@@ -641,21 +687,8 @@ OSRM_TABLE_MAX = 90   # публичный OSRM принимает до 100 то
 
 
 def _osrm_get(url: str, timeout: int) -> Optional[Dict[str, Any]]:
-    try:
-        import ssl
-        try:
-            import certifi
-            ctx = ssl.create_default_context(cafile=certifi.where())
-        except Exception:
-            ctx = ssl.create_default_context()
-        req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx))
-        with opener.open(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
-        log.warning("OSRM unavailable: %s", exc)
-        return None
-    return payload if payload.get("code") == "Ok" else None
+    payload = _fetch_json(url, timeout)
+    return payload if payload and payload.get("code") == "Ok" else None
 
 
 def straight_leg(a: Dict[str, Any], b: Dict[str, Any], speed_kmh: float = AVG_SPEED_KMH) -> Tuple[float, float]:
@@ -727,12 +760,34 @@ def order_by_time(matrix: List[List[float]], stops: List[int], depot: int = 0) -
     best, improved = length(seq), True
     while improved:
         improved = False
+        # 2-opt: разворот участка
         for i in range(len(seq) - 1):
             for j in range(i + 1, len(seq)):
                 cand = seq[:i] + seq[i:j + 1][::-1] + seq[j + 1:]
                 c = length(cand)
                 if c < best - 1e-9:
                     seq, best, improved = cand, c, True
+        # Or-opt: перенос цепочки из 1–3 точек в другое место (в обоих направлениях).
+        # Время в пути по дорогам несимметрично (односторонние улицы, развороты),
+        # поэтому одного 2-opt мало.
+        for size in (1, 2, 3):
+            for i in range(len(seq) - size + 1):
+                seg, rest_ = seq[i:i + size], seq[:i] + seq[i + size:]
+                for j in range(len(rest_) + 1):
+                    if j == i:
+                        continue
+                    for piece in (seg, seg[::-1]) if size > 1 else (seg,):
+                        cand = rest_[:j] + piece + rest_[j:]
+                        c = length(cand)
+                        if c < best - 1e-9:
+                            seq, best, improved = cand, c, True
+                            break
+                    if improved:
+                        break
+                if improved:
+                    break
+            if improved:
+                break
     return seq
 
 

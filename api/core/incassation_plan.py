@@ -562,6 +562,7 @@ def queue_with_routes(
     route_min_score: int = 5,
     max_stops: int = 12,
     roads: bool = False,
+    build_trips: bool = True,
 ) -> Dict[str, Any]:
     """Очередь + рейсы: банкоматы со срочностью ≥ route_min_score (кроме тех, где нужен
     техник, а не инкассатор: офлайн / не обслуживает) → свой вилоят → ближайший филиал
@@ -583,6 +584,11 @@ def queue_with_routes(
 
     def blocked(it):  # инкассация не поможет, пока банкомат не починят
         return any(r.startswith(("банкомат офлайн", "не обслуживает", "диспенсер")) for r in it["reasons"])
+
+    if not build_trips:
+        data["trips"], data["unserved_regions"], data["route_min_score"] = [], [], route_min_score
+        data["blocked"] = [it["id"] for it in data["items"] if blocked(it)]
+        return data
 
     targets = [it for it in data["items"]
                if it["score"] >= route_min_score and it.get("lat") is not None and it.get("load_uzs") and not blocked(it)]

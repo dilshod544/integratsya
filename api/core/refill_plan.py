@@ -302,6 +302,9 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
         optional = sorted(grp["optional"], key=lambda x: x["drive_min"] or 0)[: max(0, 89 - len(grp["must"]))]
         pts = [grp["branch"], *grp["must"], *optional]
         matrix, kms, provider = road_matrix(pts, pts)
+        if provider != "osrm":   # строго по дорогам: повторяем, пока OSRM не ответит
+            time.sleep(1.5)
+            matrix, kms, provider = road_matrix(pts, pts)
         must_idx = list(range(1, 1 + len(grp["must"])))
         seqs = split_trips(matrix, order_by_time(matrix, must_idx), service)
         for x in sorted(range(1 + len(grp["must"]), len(pts)), key=lambda k: pts[k]["due_at"]):
@@ -333,15 +336,22 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
                     it["visit"] = it["visit"] or "срочно"
                     label = f"{grp['branch']['name']} · рейс {n}" if len(seqs) > 1 else grp["branch"]["name"]
                     it["trip_label"] = label
+                    it["trip_key"] = f"{key}-{n}"
                     it["eta"] = t.isoformat()
+                    it["leg_min"] = round(matrix[a][b])
+                    it["leg_km"] = round(kms[a][b], 1)
                     stops.append(it)
                     t = t + timedelta(minutes=service)
             dist = sum(kms[path[i]][path[i + 1]] for i in range(len(path) - 1))
             trips.append({
+                "key": f"{key}-{n}",
                 "label": f"{grp['branch']['name']} · рейс {n}" if len(seqs) > 1 else grp["branch"]["name"],
                 "branch": grp["branch"], "region": grp["branch"].get("region"),
-                "stops": [{k: s[k] for k in ("atm_id", "tid", "address", "lat", "lon", "amount_to_bring",
-                                              "load_uzs", "visit", "eta", "due_at", "empty_at")} for s in stops],
+                "stops": [{k: s.get(k) for k in ("rec_id", "atm_id", "tid", "serial", "address", "place", "lat", "lon",
+                                                  "score", "amount_to_bring", "load_uzs", "notes", "available_uzs",
+                                                  "capacity_uzs", "visit", "eta", "due_at", "empty_at",
+                                                  "leg_min", "leg_km", "detour_min")} for s in stops],
+                "return_min": round(matrix[path[-2]][0]), "return_km": round(kms[path[-2]][0], 1),
                 "distance_km": round(dist, 1), "duration_min": round(trip_minutes(matrix, seq, service)),
                 "drive_min": round(trip_minutes(matrix, seq, 0)),
                 "start_at": start.isoformat(), "end_at": t.isoformat(),
