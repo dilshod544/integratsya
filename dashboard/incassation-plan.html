@@ -293,7 +293,7 @@
     const tech = Q.blocked.length;
     const S = R?.summary;
     const tripsVal = S ? `${S.trips}<small>рейсов</small>` : '<span class="skel" style="display:block;width:90px;height:26px"></span>';
-    const tripsSub = S ? `${S.today} банкоматов · ${fmtKm(S.distance_km)} по дорогам · ${fmtMin(S.duration_min)}` : 'считаем маршруты по дорогам…';
+    const tripsSub = S ? `${S.today} банкоматов · ${fmtKm(S.distance_km)} ${R.routing && !R.routing.available ? 'по прямой (оценка)' : 'по дорогам'} · ${fmtMin(S.duration_min)}` : 'считаем маршруты по дорогам…';
     document.getElementById('kpis').innerHTML = `
       <div class="kpi glow k-red"><div class="lab"><span class="ico">${ic('alert')}</span>Срочно сегодня</div>
         <div class="val">${urgent.length}<small>банкоматов</small></div><div class="sub">деньги кончатся в ближайшие ~12 ч${tech ? ` · ещё ${tech} ждут техника` : ''}</div></div>
@@ -312,8 +312,13 @@
       const names = SETTINGS.items.filter((i) => SETTINGS.missing.includes(i.key)).map((i) => i.label.toLowerCase()).join(', ');
       parts.push(`Цикл загрузки — ${SETTINGS.values.default_cycle_days} дн. по умолчанию: не заданы ${escapeHtml(names)}. <a href="/dashboard/savings.html#settings">Задать параметры</a>`);
     }
+    const rt = R?.routing;
     const straight = (R?.trips || []).filter((t) => t.routing_provider !== 'osrm').length;
-    if (straight) parts.push(`${straight} рейс(ов) посчитаны без дорожной карты (сервис маршрутов не ответил) — нажмите «Пересчитать».`);
+    if (rt && !rt.available) {
+      parts.push(`<b>Сервис маршрутов по дорогам недоступен с сервера</b> (${escapeHtml(rt.base || '')}, пробовали напрямую и через прокси банка) — расстояния и время пока оценочные, по прямой. Повторная попытка через ${Math.ceil((rt.retry_in_sec || 0) / 60)} мин или по кнопке «Пересчитать».${rt.error ? `<br><span style="opacity:.75;font-size:12px">${escapeHtml(rt.error)}</span>` : ''}`);
+    } else if (straight) {
+      parts.push(`${straight} рейс(ов) посчитаны без дорожной карты (сервис маршрутов не ответил) — нажмите «Пересчитать».`);
+    }
     el.innerHTML = parts.length ? `<div class="banner">${ic('alert')}<div>${parts.join('<br>')}</div></div>` : '';
   }
 

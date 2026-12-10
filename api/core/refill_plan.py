@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .db import connect, list_atms, list_branches_full
-from .incassation_router import canonical_region, km, order_by_time, osrm_route_geometry, road_matrix
+from .incassation_router import canonical_region, km, order_by_time, osrm_route_geometry, road_matrix, routing_status
 
 log = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
         optional = sorted(grp["optional"], key=lambda x: x["drive_min"] or 0)[: max(0, 89 - len(grp["must"]))]
         pts = [grp["branch"], *grp["must"], *optional]
         matrix, kms, provider = road_matrix(pts, pts)
-        if provider != "osrm":   # строго по дорогам: повторяем, пока OSRM не ответит
+        if provider != "osrm" and routing_status()["available"]:   # строго по дорогам: ещё одна попытка
             time.sleep(1.5)
             matrix, kms, provider = road_matrix(pts, pts)
         must_idx = list(range(1, 1 + len(grp["must"])))
@@ -418,15 +418,27 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
     }
 
 
+_build_lock = threading.Lock()
+
+
 def plan(horizon_days: int = 7, refresh: bool = False) -> Dict[str, Any]:
+    """План из кэша. Устаревший кэш отдаём сразу, если пересчёт уже идёт в другом
+    потоке (фоновый прогрев): страница не ждёт ~20 с расчёта маршрутов."""
     key = f"plan:{horizon_days}"
     with _cache_lock:
         hit = _cache.get(key)
         if hit and not refresh and time.time() - hit[0] < CACHE_SEC:
             return hit[1]
-    data = build_plan(horizon_days=horizon_days)
-    with _cache_lock:
-        _cache[key] = (time.time(), data)
+    if hit and not refresh and _build_lock.locked():
+        return hit[1]
+    with _build_lock:
+        with _cache_lock:   # пока ждали блокировку, план мог посчитать другой поток
+            hit2 = _cache.get(key)
+            if hit2 and hit2 is not hit and time.time() - hit2[0] < CACHE_SEC:
+                return hit2[1]
+        data = build_plan(horizon_days=horizon_days)
+        with _cache_lock:
+            _cache[key] = (time.time(), data)
     return data
 
 

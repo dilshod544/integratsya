@@ -575,67 +575,139 @@ def _clean_osrm_points(points: Sequence[Dict[str, Any]]) -> List[Dict[str, float
     return cleaned
 
 
-_curl_only = False   # Python-SSL не договорился с OSRM — дальше сразу через curl
+# Пути до OSRM по очереди: напрямую, затем через прокси банка (в закрытой сети банка
+# интернет только через него). .env настраивать не нужно; OSRM_PROXY — по желанию.
+BANK_PROXY = os.getenv("OSRM_PROXY", "http://172.25.42.94:8181")
+CONNECT_TIMEOUT = 4          # сек на соединение: недоступный путь отсекается быстро
+DOWN_FOR_SEC = 600           # все пути не работают — 10 мин не пробуем, считаем по запасной оценке
+
+_working: Optional[Tuple[str, Optional[str]]] = None   # (метод urllib|curl, прокси) — что сработало
+_down_until = 0.0
+_down_reason: Optional[str] = None
+_state_lock = __import__("threading").Lock()
+
+
+def routing_status() -> Dict[str, Any]:
+    """Для страницы: доступен ли сервис маршрутов и каким путём."""
+    import time as _time
+    down = _time.time() < _down_until
+    return {
+        "available": not down,
+        "base": OSRM_BASE,
+        "via": None if not _working else ("прокси " + _working[1] if _working[1] else "напрямую"),
+        "error": _down_reason if down else None,
+        "retry_in_sec": max(0, int(_down_until - _time.time())) if down else 0,
+    }
+
+
+def _try_urllib(url: str, proxy: Optional[str], timeout: int) -> Tuple[Optional[Dict[str, Any]], Optional[int]]:
+    """(json, http_code). Ошибки соединения/TLS — исключение."""
+    import ssl
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        ctx = ssl.create_default_context()  # системные сертификаты; проверку не отключаем
+    proxies = {"http": proxy, "https": proxy} if proxy else {}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies), urllib.request.HTTPSHandler(context=ctx))
+    req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8")), resp.status
+    except urllib.error.HTTPError as exc:
+        try:
+            return json.loads(exc.read().decode("utf-8")), exc.code   # OSRM отдаёт ошибку JSON-ом (NoRoute и т.п.)
+        except Exception:  # noqa: BLE001
+            return None, exc.code
+
+
+def _try_curl(url: str, proxy: Optional[str], timeout: int) -> Tuple[Optional[Dict[str, Any]], Optional[int]]:
+    """Системный curl (есть в macOS, Linux и Windows 10+): нужен, когда TLS из Python
+    не договаривается с сервером (старый LibreSSL в Python 3.9 на macOS)."""
+    import subprocess
+    cmd = ["curl", "-sS", "--connect-timeout", str(CONNECT_TIMEOUT), "--max-time", str(timeout),
+           "-A", "bank-intelligence/1.0", "-w", "\n%{http_code}"]
+    cmd += ["-x", proxy] if proxy else ["--noproxy", "*"]
+    out = subprocess.run(cmd + [url], capture_output=True, text=True, timeout=timeout + 5, check=False)
+    if out.returncode:
+        raise OSError(f"curl rc={out.returncode}: {out.stderr.strip()[:160]}")
+    body, _, code = out.stdout.rpartition("\n")
+    try:
+        return json.loads(body), int(code)
+    except (ValueError, json.JSONDecodeError):
+        return None, int(code) if code.isdigit() else None
+
+
+def _reachable(url: str, proxy: Optional[str]) -> bool:
+    """Открывается ли TCP до сервера (или до прокси) за CONNECT_TIMEOUT — чтобы не ждать
+    полный таймаут запроса на заведомо закрытом пути."""
+    import socket
+    from urllib.parse import urlsplit
+    u = urlsplit(proxy or url)
+    port = u.port or (443 if u.scheme == "https" else 80)
+    try:
+        with socket.create_connection((u.hostname, port), timeout=CONNECT_TIMEOUT):
+            return True
+    except OSError:
+        return False
 
 
 def _fetch_json(url: str, timeout: int = 15, attempts: int = 3) -> Optional[Dict[str, Any]]:
-    """GET JSON с OSRM. Сначала urllib; если TLS не сходится (старый LibreSSL в Python 3.9
-    на macOS не договаривается с router.project-osrm.org) — системный curl, шифрование
-    не отключаем. 429 / сбой сети — повтор с паузой (публичный OSRM ограничивает частоту)."""
-    global _curl_only
-    import ssl
-    import subprocess
+    """GET JSON с OSRM. Пробует пути (напрямую / прокси банка) × (urllib / curl) и
+    запоминает сработавший. Если не сработал ни один — DOWN_FOR_SEC сразу отвечает None,
+    чтобы страница не ждала таймаутов десятков запросов. 429/5xx — повтор с паузой."""
+    global _working, _down_until, _down_reason
     import time as _time
 
-    last_exc: Any = None
-    for attempt in range(attempts):
-        if attempt:
-            _time.sleep(1.0 * attempt)
-        if not _curl_only:
+    if _time.time() < _down_until:
+        return None
+    options: List[Tuple[str, Optional[str]]] = []
+    if _working:
+        options.append(_working)
+    for proxy in (None, BANK_PROXY or None):
+        for method in ("urllib", "curl"):
+            if (method, proxy) not in options:
+                options.append((method, proxy))
+
+    errors: List[str] = []
+    closed: set = set()
+    for method, proxy in options:
+        if proxy in closed:
+            continue
+        if (method, proxy) != _working and not _reachable(url, proxy):
+            closed.add(proxy)
+            errors.append(f"нет соединения {'с прокси ' + proxy if proxy else 'с ' + OSRM_BASE} за {CONNECT_TIMEOUT} с")
+            continue
+        fn = _try_urllib if method == "urllib" else _try_curl
+        for attempt in range(attempts):
+            if attempt:
+                _time.sleep(1.0 * attempt)
             try:
-                try:
-                    import certifi
-                    ctx = ssl.create_default_context(cafile=certifi.where())
-                except Exception:
-                    ctx = ssl.create_default_context()  # системные сертификаты; проверку не отключаем
-                req = urllib.request.Request(url, headers={"User-Agent": "bank-intelligence/1.0"})
-                # Corporate HTTPS_PROXY often returns 403 on CONNECT to OSRM; talk to it directly.
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
-                                                     urllib.request.HTTPSHandler(context=ctx))
-                with opener.open(req, timeout=timeout) as resp:
-                    return json.loads(resp.read().decode("utf-8"))
-            except urllib.error.HTTPError as exc:
-                last_exc = exc
-                if exc.code in (429, 502, 503, 504):
-                    continue
-                try:
-                    return json.loads(exc.read().decode("utf-8"))   # OSRM отдаёт ошибку JSON-ом (NoRoute и т.п.)
-                except Exception:  # noqa: BLE001
-                    return None
-            except (urllib.error.URLError, ssl.SSLError) as exc:
-                last_exc = exc
-                if "SSL" in str(exc) or isinstance(exc, ssl.SSLError):
-                    _curl_only = True
-                    log.info("OSRM: TLS из Python не работает (%s) — переключаюсь на curl", exc)
-                else:
-                    continue
-            except (TimeoutError, json.JSONDecodeError, OSError) as exc:
-                last_exc = exc
-                continue
-        try:
-            out = subprocess.run(
-                ["curl", "-sS", "--noproxy", "*", "--max-time", str(timeout), "-A", "bank-intelligence/1.0",
-                 "-w", "\n%{http_code}", url],
-                capture_output=True, text=True, timeout=timeout + 5, check=False,
-            )
-            body, _, code = out.stdout.rpartition("\n")
-            if code in ("429", "502", "503", "504") or out.returncode:
-                last_exc = f"curl rc={out.returncode} http={code} {out.stderr.strip()[:120]}"
-                continue
-            return json.loads(body)
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
-            last_exc = exc
-    log.warning("OSRM unavailable: %s", last_exc)
+                payload, code = fn(url, proxy, timeout)
+            except Exception as exc:  # noqa: BLE001 — путь не работает: пробуем следующий
+                errors.append(f"{method}{' через ' + proxy if proxy else ' напрямую'}: {str(exc)[:120]}")
+                break
+            if code in (429, 502, 503, 504):
+                errors.append(f"{method}: HTTP {code}")
+                continue                      # тот же путь, повтор
+            if payload is None:
+                errors.append(f"{method}{' через ' + proxy if proxy else ''}: HTTP {code}, не JSON")
+                break                          # прокси ответил своей страницей — следующий путь
+            with _state_lock:
+                if _working != (method, proxy):
+                    log.info("OSRM: работает %s %s", method, "через " + proxy if proxy else "напрямую")
+                _working = (method, proxy)
+                _down_reason = None
+            return payload
+        else:
+            if errors and "HTTP 429" in errors[-1]:
+                return None                    # сервис жив, просто ограничил частоту
+    with _state_lock:
+        _working = None
+        _down_until = _time.time() + DOWN_FOR_SEC
+        _down_reason = "; ".join(errors[-4:]) or "нет ответа"
+    log.warning("OSRM недоступен ни напрямую, ни через прокси — %s мин считаем по прямой. %s",
+                DOWN_FOR_SEC // 60, _down_reason)
     return None
 
 

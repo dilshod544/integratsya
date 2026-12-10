@@ -244,10 +244,27 @@ async def lifespan(app: FastAPI):
         inc_plan.safe_refresh_plan()
 
     threading.Thread(target=_history_and_plan, name="atm-history-backfill", daemon=True).start()
+
+    # Рейсы по дорогам считаются ~20 с (сотни запросов к сервису маршрутов) — держим их
+    # готовыми в фоне, чтобы страница «План инкассаций» открывалась сразу из кэша.
+    _route_stop = threading.Event()
+
+    def _warm_routes():
+        from core import refill_plan
+        _route_stop.wait(20)   # дать серверу подняться и посчитать план
+        while not _route_stop.is_set():
+            try:
+                refill_plan.plan(horizon_days=7, refresh=True)
+            except Exception:  # noqa: BLE001
+                log.exception("Фоновый расчёт рейсов не удался")
+            _route_stop.wait(refill_plan.CACHE_SEC - 60)
+
+    threading.Thread(target=_warm_routes, name="route-plan-warmup", daemon=True).start()
     atm_collector.on_after_poll(inc_plan.safe_refresh_plan)
     atm_collector.start_background()   # atm_monitor: опрос BTech в фоне (раз в 15 мин)
     atm_forecast.start_background()    # прогноз снятий: переобучение раз в сутки
     yield
+    _route_stop.set()
     atm_collector.stop_background()
     atm_forecast.stop_background()
     close_pool()
@@ -1757,6 +1774,8 @@ def incassation_route_plan(refresh: bool = False):
         trips.append({**t, "branch_cash_uzs": c,
                       "branch_cash_short": c is not None and float(c) < float(t.get("amount_to_bring") or 0)})
     data["trips"] = trips
+    from core.incassation_router import routing_status
+    data["routing"] = routing_status()
     return data
 
 
