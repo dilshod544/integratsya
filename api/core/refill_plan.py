@@ -223,14 +223,15 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
     fallback_trip = float(econ.get("trip_cost_uzs") or 0)
 
     queue = incassation_plan.queue()["items"]
-    from .atm_analytics import online_atm_ids
+    from .atm_analytics import working_atm_ids
 
     with atm_connect() as conn:
         serials = {int(r["id"]): r["serial"] for r in conn.execute("SELECT id, serial FROM atms").fetchall()}
-        online = online_atm_ids(conn)
+        working = working_atm_ids(conn)
         # Свежесть снимка — от последнего опроса BTech, а не от текущего времени
         data_ref = min(now, data_now(conn))
-    queue = [it for it in queue if int(it["atm_id"]) in online]   # агент offline — не в плане
+    # Как «Работают» в аналитике: только working/busy — офлайн и out_of_service в рейсы не берём
+    queue = [it for it in queue if int(it["atm_id"]) in working]
     registry = {str(r["live_tid"]): r for r in list_atms(limit=5000) if r.get("live_tid")}
     branches = [b for b in list_branches_full(incassation=1, limit=5000) if _has_coords(b)]
 
@@ -302,9 +303,7 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
         optional = sorted(grp["optional"], key=lambda x: x["drive_min"] or 0)[: max(0, 89 - len(grp["must"]))]
         pts = [grp["branch"], *grp["must"], *optional]
         matrix, kms, provider = road_matrix(pts, pts)
-        if provider != "osrm" and routing_status()["available"]:   # строго по дорогам: ещё одна попытка
-            time.sleep(1.5)
-            matrix, kms, provider = road_matrix(pts, pts)
+        # Без sleep/повтор на каждый филиал: routing_status / circuit в road_matrix
         must_idx = list(range(1, 1 + len(grp["must"])))
         seqs = split_trips(matrix, order_by_time(matrix, must_idx), service)
         for x in sorted(range(1 + len(grp["must"]), len(pts)), key=lambda k: pts[k]["due_at"]):
@@ -361,15 +360,20 @@ def build_plan(now: Optional[datetime] = None, horizon_days: int = 7, snap_roads
             })
 
     if snap_roads and trips:
-        def snap(tr):
-            geom, _ = osrm_route_geometry(tr["geometry"])
-            if geom:
-                tr["geometry"] = geom
-                tr["geometry_provider"] = "osrm"
-            else:
+        # Без OSRM не дергаем сеть — оставляем прямую геометрию (быстрое открытие страницы)
+        if not routing_status()["available"]:
+            for tr in trips:
                 tr["geometry_provider"] = "straight"
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            list(pool.map(snap, trips))
+        else:
+            def snap(tr):
+                geom, _ = osrm_route_geometry(tr["geometry"])
+                if geom:
+                    tr["geometry"] = geom
+                    tr["geometry_provider"] = "osrm"
+                else:
+                    tr["geometry_provider"] = "straight"
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                list(pool.map(snap, trips))
 
     for i in items:
         if i["branch"] is None:

@@ -557,16 +557,96 @@ def local_tz() -> ZoneInfo:
     return ZoneInfo(atm_settings.TIMEZONE)
 
 
+def _depot_payload(branch: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "local_code": branch.get("local_code"),
+        "name": branch.get("name") or branch.get("address"),
+        "address": branch.get("address"),
+        "region": branch.get("region"),
+        "lat": branch.get("lat"),
+        "lon": branch.get("lon"),
+    }
+
+
+def _attach_operational(items: List[Dict[str, Any]], working_only: bool) -> Dict[str, Any]:
+    """Статус как в аналитике «Состояние банкоматов»; по умолчанию оставляем только «Работают»."""
+    from .atm_analytics import operational_map
+
+    with atm_connect() as conn:
+        op_map = operational_map(conn)
+    for it in items:
+        it["operational"] = op_map.get(int(it["atm_id"]), "no_data")
+    before = len(items)
+    if working_only:
+        items[:] = [it for it in items if it.get("operational") in ("working", "busy")]
+    return {
+        "working_filter": working_only,
+        "working_count": sum(1 for it in items if it.get("operational") in ("working", "busy")),
+        "excluded_not_working": (before - len(items)) if working_only else 0,
+    }
+
+
+def _attach_branch_drive(items: List[Dict[str, Any]], branches: List[Dict[str, Any]], service_min: float) -> None:
+    """Дорога до филиала: сначала свой local_code из реестра, иначе ближайший инкассационный."""
+    from .incassation_router import road_matrix
+    from .refill_plan import _has_coords, branch_legs
+
+    points = [it for it in items if _has_coords(it)]
+    by_code = {
+        str(b["local_code"]): b for b in branches
+        if b.get("local_code") and _has_coords(b)
+    }
+    assigned: set = set()
+    by_own: Dict[str, List[Dict[str, Any]]] = {}
+    for it in points:
+        code = it.get("local_code") or it.get("branch_code")
+        b = by_code.get(str(code)) if code else None
+        if b:
+            by_own.setdefault(str(b["local_code"]), []).append(it)
+
+    for code, atms in by_own.items():
+        b = by_code[code]
+        minutes, kms, provider = road_matrix([b], atms)
+        for j, it in enumerate(atms):
+            m = float(minutes[0][j]) if minutes and minutes[0][j] is not None else None
+            k = float(kms[0][j]) if kms and kms[0][j] is not None else None
+            it["depot_branch"] = _depot_payload(b)
+            it["drive_min"] = round(m, 1) if m is not None else None
+            it["drive_km"] = round(k, 2) if k is not None else None
+            it["drive_provider"] = provider
+            it["depot_source"] = "registry"
+            it["fill_min"] = round(m + service_min, 1) if m is not None else None
+            assigned.add(int(it["atm_id"]))
+
+    rest = [{"id": int(it["atm_id"]), "lat": it["lat"], "lon": it["lon"]}
+            for it in points if int(it["atm_id"]) not in assigned]
+    if not rest:
+        return
+    nearest = branch_legs(rest, branches)
+    by_id = {int(it["atm_id"]): it for it in points}
+    for atm_id, leg in nearest.items():
+        it = by_id.get(int(atm_id))
+        if not it:
+            continue
+        b = leg["branch"]
+        m = float(leg["minutes"])
+        it["depot_branch"] = _depot_payload(b)
+        it["drive_min"] = round(m, 1)
+        it["drive_km"] = round(float(leg["km"]), 2)
+        it["drive_provider"] = leg.get("provider")
+        it["depot_source"] = "nearest"
+        it["fill_min"] = round(m + service_min, 1)
+
+
 def queue_with_routes(
     min_score: int = 1,
     route_min_score: int = 5,
     max_stops: int = 12,
     roads: bool = False,
     build_trips: bool = True,
+    working_only: bool = True,
 ) -> Dict[str, Any]:
-    """Очередь + рейсы: банкоматы со срочностью ≥ route_min_score (кроме тех, где нужен
-    техник, а не инкассатор: офлайн / не обслуживает) → свой вилоят → ближайший филиал
-    с «Инкассация = 1». Для каждого рейса — сколько везти и хватает ли наличных у филиала."""
+    """Очередь + рейсы: только «Работают» (как аналитика), дорога до филиала, вилоят → рейсы."""
     from .branch_balance import balances_by_local_code_map
     from .db import list_atms, list_branches_full
     from .incassation_router import build_regional_routes, canonical_region
@@ -578,9 +658,19 @@ def queue_with_routes(
         reg = registry.get(str(it["tid"])) or {}
         it["region"] = reg.get("region") or canonical_region(it.get("address"))
         it["branch"] = reg.get("branch")
+        it["local_code"] = reg.get("local_code")
+        it["branch_code"] = reg.get("branch_code")
         it["registry_terminal_id"] = reg.get("terminal_id")
         if it.get("lat") is None and reg.get("lat") is not None:
             it["lat"], it["lon"] = reg.get("lat"), reg.get("lon")
+
+    stats = _attach_operational(data["items"], working_only)
+    data.update(stats)
+
+    econ = get_settings()["values"]
+    service_min = float(econ.get("stop_service_min") or 20.0)
+    branches = list_branches_full(incassation=1, limit=5000)
+    _attach_branch_drive(data["items"], branches, service_min)
 
     def blocked(it):  # инкассация не поможет, пока банкомат не починят
         return any(r.startswith(("банкомат офлайн", "не обслуживает", "диспенсер")) for r in it["reasons"])
@@ -588,6 +678,7 @@ def queue_with_routes(
     if not build_trips:
         data["trips"], data["unserved_regions"], data["route_min_score"] = [], [], route_min_score
         data["blocked"] = [it["id"] for it in data["items"] if blocked(it)]
+        data["count"] = len(data["items"])
         return data
 
     targets = [it for it in data["items"]
@@ -600,7 +691,6 @@ def queue_with_routes(
         "balance": it.get("available_uzs"), "available_balance": it.get("available_uzs"),
     } for it in targets]
 
-    branches = list_branches_full(incassation=1, limit=5000)
     bal_map = balances_by_local_code_map()
     for b in branches:
         code = str(b.get("local_code") or "")
@@ -623,6 +713,7 @@ def queue_with_routes(
                 "rec_id": it["id"], "tid": it["tid"], "address": it.get("address"), "lat": st["lat"], "lon": st["lon"],
                 "score": it["score"], "amount_to_bring": it.get("amount_to_bring"), "load_uzs": it.get("load_uzs"),
                 "notes": it.get("notes"), "due_at": it.get("due_at"),
+                "drive_km": it.get("drive_km"), "drive_min": it.get("drive_min"), "fill_min": it.get("fill_min"),
             })
         dep = car.get("departure_branch") or {}
         need = sum(float(s["amount_to_bring"] or 0) for s in stops)
@@ -645,4 +736,127 @@ def queue_with_routes(
     data["unserved_regions"] = routes.get("unserved_regions") or []
     data["route_min_score"] = route_min_score
     data["blocked"] = [it["id"] for it in data["items"] if blocked(it)]
+    data["count"] = len(data["items"])
     return data
+
+
+def export_queue_xlsx(
+    items: Sequence[Dict[str, Any]],
+    *,
+    region: Optional[str] = None,
+    filter_label: Optional[str] = None,
+) -> bytes:
+    """Очередь инкассации + дорога до филиала → Excel."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    meta = wb.active
+    meta.title = "Сводка"
+    thin = Border(
+        left=Side(style="thin", color="CBD5E1"),
+        right=Side(style="thin", color="CBD5E1"),
+        top=Side(style="thin", color="CBD5E1"),
+        bottom=Side(style="thin", color="CBD5E1"),
+    )
+    head_fill = PatternFill("solid", fgColor="E8EEF7")
+    head_font = Font(bold=True, color="1E293B")
+    label_font = Font(bold=True, color="334155")
+
+    meta.append(["Параметр", "Значение"])
+    for cell in meta[1]:
+        cell.fill = head_fill
+        cell.font = head_font
+        cell.border = thin
+    for label, value in [
+        ("Отчёт", "План инкассаций — очередь"),
+        ("Сформирован", datetime.now().strftime("%d.%m.%Y %H:%M")),
+        ("Регион", region or "Все вилояты"),
+        ("Фильтр", filter_label or "Работают (как в аналитике)"),
+        ("Банкоматов", len(items)),
+        ("Срочность ≥ 8", sum(1 for i in items if int(i.get("score") or 0) >= 8)),
+        ("Срочность ≥ 5", sum(1 for i in items if int(i.get("score") or 0) >= 5)),
+        ("Довезти всего UZS", sum(float(i.get("amount_to_bring") or 0) for i in items)),
+    ]:
+        meta.append([label, value])
+        meta.cell(meta.max_row, 1).font = label_font
+        for col in (1, 2):
+            meta.cell(meta.max_row, col).border = thin
+    if meta.max_row >= 8:
+        meta.cell(8, 2).number_format = "#,##0"
+
+    ws = wb.create_sheet("Очередь", 0)
+    headers = [
+        "Срочность", "TID", "Вилоят", "Адрес", "Филиал (реестр)", "Филиал выезда",
+        "Код филиала", "Источник филиала", "Расстояние км (дорога)", "В пути мин",
+        "Дозаправка мин (дорога+точка)", "Провайдер маршрута", "Остаток UZS", "Ёмкость UZS",
+        "Довезти UZS", "Загрузить до UZS", "Цикл дн.", "Деньги кончатся (ч)", "Крайний срок",
+        "Спрос/сутки UZS", "Метод спроса", "Статус ATM", "Нужен техник", "Статус плана",
+        "Рейс", "Причины",
+    ]
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.fill = head_fill
+        cell.font = head_font
+        cell.border = thin
+        cell.alignment = Alignment(wrap_text=True, vertical="center")
+    ws.freeze_panes = "B2"
+    ws.auto_filter.ref = f"A1:{ws.cell(1, len(headers)).coordinate}"
+
+    op_label = {"working": "Работает", "busy": "Занят клиентом", "out_of_service": "Не работает",
+                "offline": "Офлайн", "no_data": "Нет данных"}
+    for it in items:
+        dep = it.get("depot_branch") or {}
+        due = it.get("due_at")
+        if hasattr(due, "isoformat"):
+            due = due.isoformat(sep=" ", timespec="minutes")
+        ws.append([
+            it.get("score"),
+            it.get("tid"),
+            it.get("region") or "",
+            it.get("address") or "",
+            it.get("branch") or "",
+            dep.get("address") or dep.get("name") or "",
+            dep.get("local_code") or "",
+            {"registry": "свой из реестра", "nearest": "ближайший по дороге"}.get(it.get("depot_source"), it.get("depot_source") or ""),
+            it.get("drive_km"),
+            it.get("drive_min"),
+            it.get("fill_min"),
+            it.get("drive_provider") or "",
+            it.get("available_uzs"),
+            it.get("capacity_uzs"),
+            it.get("amount_to_bring"),
+            it.get("load_uzs"),
+            it.get("cycle_days"),
+            it.get("hours_to_empty"),
+            due,
+            it.get("demand_per_day"),
+            it.get("method") or "",
+            op_label.get(it.get("operational"), it.get("operational") or ""),
+            "да" if it.get("needs_technician") else "нет",
+            it.get("status") or "",
+            it.get("trip_label") or "",
+            "; ".join(it.get("reasons") or []),
+        ])
+        for col in range(1, len(headers) + 1):
+            ws.cell(ws.max_row, col).border = thin
+        for col in (9, 10, 11, 13, 14, 15, 16, 17, 18, 20):
+            cell = ws.cell(ws.max_row, col)
+            if isinstance(cell.value, (int, float)):
+                cell.number_format = "#,##0.0" if col in (9, 10, 11, 17, 18) else "#,##0"
+
+    for col in range(1, len(headers) + 1):
+        letter = get_column_letter(col)
+        width = max(len(str(headers[col - 1])), 10)
+        for row in ws.iter_rows(min_row=2, min_col=col, max_col=col, max_row=min(ws.max_row, 80)):
+            width = max(width, min(len(str(row[0].value or "")), 42))
+        ws.column_dimensions[letter].width = width + 2
+    for col in range(1, 3):
+        meta.column_dimensions[get_column_letter(col)].width = 28 if col == 1 else 40
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

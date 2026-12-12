@@ -45,6 +45,25 @@ def online_atm_ids(conn) -> set:
     ).fetchall()
     return {int(r["atm_id"]) for r in rows}
 
+
+def operational_map(conn) -> Dict[int, str]:
+    """atm_id → operational из classify (та же логика, что «Состояние банкоматов»)."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (atm_id) atm_id, polled_at, agent_status, service_status, app_status
+             FROM atm_snapshots
+            ORDER BY atm_id, polled_at DESC, id DESC"""
+    ).fetchall()
+    latest = max((_ts(r["polled_at"]) for r in rows), default=None)
+    out: Dict[int, str] = {}
+    for r in rows:
+        out[int(r["atm_id"])] = classify(r, latest, DEFAULT_CAPACITY)["operational"]
+    return out
+
+
+def working_atm_ids(conn) -> set:
+    """Фильтр «Работают» в аналитике: operational ∈ {working, busy}."""
+    return {aid for aid, op in operational_map(conn).items() if op in ("working", "busy")}
+
 MAX_REAL_NOMINAL = 200_000        # крупнейшая купюра UZS
 STALE_AFTER = timedelta(hours=3)   # снимок старше последнего опроса на столько — «нет данных»
 IDLE_AFTER = timedelta(days=30)  # «Без снятий» — больше месяца

@@ -229,6 +229,10 @@
       <button data-tab="list" class="on"><svg class="i"><use href="#i-list"/></svg>Очередь <span class="n" id="nList">—</span></button>
       <button data-tab="trips"><svg class="i"><use href="#i-truck"/></svg>Рейсы по дорогам <span class="n" id="nTrips">—</span></button>
     </div>
+    <div class="seg" id="workSeg" title="Работают — очередь на инкассацию. Все банкоматы — вся сеть Узбекистана: вилоят → филиал → км по дороге">
+      <button data-work="1" class="on">Работают</button>
+      <button data-work="0">Все банкоматы</button>
+    </div>
     <div class="seg" id="scoreSeg" title="Срочность: 10 — денег нет уже сейчас, 1 — хватит больше чем на неделю">
       <button data-min="8">Сегодня · 8–10</button>
       <button data-min="5" class="on">Нужна · ≥ 5</button>
@@ -238,6 +242,7 @@
     <select id="region"><option value="">Все вилояты</option></select>
     <input type="search" id="q" placeholder="TID, адрес, филиал">
     <div class="spacer"></div>
+    <button class="btn" id="exportQueue"><svg class="i"><use href="#i-excel"/></svg>Очередь в Excel</button>
     <button class="btn" id="exportAll" style="display:none"><svg class="i"><use href="#i-excel"/></svg>Все рейсы в Excel</button>
   </div>
 
@@ -266,8 +271,10 @@
     .map(([n, c]) => `<span class="tag blue">${(+n / 1000).toLocaleString('ru-RU')}k × ${(+c).toLocaleString('ru-RU')}</span>`).join('');
   const link = (tid, id) => (typeof atmLink === 'function' ? atmLink(tid, { id, tid }) : escapeHtml(String(tid)));
 
-  let Q = null, R = null, SETTINGS = null, minScore = 5, openRow = null, tab = 'list';
+  let Q = null, NET = null, R = null, SETTINGS = null, minScore = 5, openRow = null, tab = 'list';
+  let networkMode = false; // «Все банкоматы» — вся сеть УЗ, не очередь инкассации
   let map = null, layer = null, activeKey = null, detailCache = {}, lastBounds = null;
+  const OP_LABEL = { working: 'Работает', busy: 'Занят', out_of_service: 'Не работает', offline: 'Офлайн', no_data: 'Нет данных' };
   window.addEventListener('resize', () => { if (map && lastBounds) { map.invalidateSize(); map.fitBounds(lastBounds, { padding: [36, 36] }); } });
   const planByRec = () => Object.fromEntries((R?.atms || []).map((a) => [a.rec_id, a]));
 
@@ -275,30 +282,91 @@
     if (!Q) return [];
     const reg = document.getElementById('region').value;
     const q = document.getElementById('q').value.trim().toLowerCase();
-    const blocked = new Set(Q.blocked);
-    // Банкоматам, где нужен техник (офлайн, диспенсер), деньги не помогут — они в отдельном фильтре
+    const blocked = new Set(Q.blocked || []);
     const tech = minScore === 'tech';
     return Q.items.filter((it) => (tech ? blocked.has(it.id) : (!blocked.has(it.id) && it.score >= minScore)) &&
       (!reg || it.region === reg) &&
-      (!q || [it.tid, it.address, it.branch, it.region, it.registry_terminal_id].join(' ').toLowerCase().includes(q)))
-      .sort((a, b) => b.score - a.score || (a.hours_to_empty ?? 1e9) - (b.hours_to_empty ?? 1e9));
+      (!q || [it.tid, it.address, it.branch, it.region, it.registry_terminal_id,
+        it.depot_branch?.local_code, it.depot_branch?.address].join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => b.score - a.score || (a.hours_to_empty ?? 1e9) - (b.hours_to_empty ?? 1e9)
+        || (a.drive_min ?? 1e9) - (b.drive_min ?? 1e9));
+  }
+
+  function filteredNetwork() {
+    if (!NET) return [];
+    const reg = document.getElementById('region').value;
+    const q = document.getElementById('q').value.trim().toLowerCase();
+    return (NET.atms || []).filter((it) => (!reg || it.region === reg) &&
+      (!q || [it.tid, it.serial, it.address, it.branch, it.region, it.mfo, it.branch_number, it.filial_code,
+        it.local_code, it.registry_terminal_id, it.depot_branch?.local_code, it.depot_branch?.address]
+        .join(' ').toLowerCase().includes(q)))
+      .sort((a, b) => (a.region || '').localeCompare(b.region || '', 'ru')
+        || String(a.mfo || '').localeCompare(String(b.mfo || ''))
+        || String(a.branch_number || a.filial_code || '').localeCompare(String(b.branch_number || b.filial_code || ''))
+        || (a.drive_km ?? 1e9) - (b.drive_km ?? 1e9));
+  }
+
+  function depotLabel(it) {
+    const d = it.depot_branch;
+    if (!d) return '—';
+    const code = d.local_code ? `<span class="tag">${escapeHtml(String(d.local_code))}</span>` : '';
+    const src = it.depot_source === 'passport' ? 'паспорт' : it.depot_source === 'registry' ? 'реестр' : it.depot_source === 'nearest' ? 'ближайший' : '';
+    return `<div class="tid" style="font-size:13px">${code}${src ? `<span class="tag blue">${src}</span>` : ''}</div>
+      <div class="addr" title="${escapeHtml(d.address || '')}">${escapeHtml(d.address || d.name || '—')}</div>`;
+  }
+
+  function syncChrome() {
+    document.getElementById('scoreSeg').style.display = (!networkMode && tab === 'list') ? '' : 'none';
+    document.getElementById('tabs').style.display = networkMode ? 'none' : '';
+    document.getElementById('exportQueue').style.display = tab === 'list' || networkMode ? '' : 'none';
+    document.getElementById('exportAll').style.display = (!networkMode && tab === 'trips' && R?.trips?.length) ? '' : 'none';
+    document.getElementById('tab-list').style.display = (networkMode || tab === 'list') ? '' : 'none';
+    document.getElementById('tab-trips').style.display = (!networkMode && tab === 'trips') ? '' : 'none';
+    const eq = document.getElementById('exportQueue');
+    if (eq && !eq.querySelector('.spin')) {
+      eq.innerHTML = networkMode
+        ? `<svg class="i"><use href="#i-excel"></use></svg>Все ATM в Excel`
+        : `<svg class="i"><use href="#i-excel"></use></svg>Очередь в Excel`;
+    }
   }
 
   // ── KPI ──
   function renderKpis() {
-    const items = Q.items, blocked = new Set(Q.blocked);
+    if (networkMode && NET) {
+      const s = NET.summary || {};
+      const rows = filteredNetwork();
+      const withD = rows.filter((i) => i.drive_km != null).length;
+      const avg = withD ? rows.filter((i) => i.drive_km != null).reduce((a, i) => a + i.drive_km, 0) / withD : null;
+      document.getElementById('kpis').innerHTML = `
+        <div class="kpi glow k-blue"><div class="lab"><span class="ico">${ic('map')}</span>Вся сеть</div>
+          <div class="val">${rows.length}<small>банкоматов</small></div>
+          <div class="sub">только «Работают» · в сети ${s.network_total || '—'} · фильтр вилоят/поиск</div></div>
+        <div class="kpi glow k-green"><div class="lab"><span class="ico">${ic('route')}</span>С дистанцией</div>
+          <div class="val">${withD}<small>ATM</small></div>
+          <div class="sub">по дорогам · без плеча ${rows.length - withD}</div></div>
+        <div class="kpi glow k-amber"><div class="lab"><span class="ico">${ic('home')}</span>Филиалы / вилояты</div>
+          <div class="val">${s.branches || '—'}<small> / ${s.regions || '—'}</small></div>
+          <div class="sub">выездные точки и регионы в справочнике</div></div>
+        <div class="kpi glow k-red"><div class="lab"><span class="ico">${ic('clock')}</span>Средняя дорога</div>
+          <div class="val">${avg == null ? '—' : fmtKm(avg)}</div>
+          <div class="sub">в одну сторону · сервис на точке ${fmtMin(s.service_min)}</div></div>`;
+      return;
+    }
+    if (!Q) return;
+    const items = Q.items, blocked = new Set(Q.blocked || []);
     const urgent = items.filter((i) => i.score >= 8 && !blocked.has(i.id));
     const need = items.filter((i) => i.score >= 5 && !blocked.has(i.id));
     const bring = need.reduce((s, i) => s + (i.amount_to_bring || 0), 0);
-    const tech = Q.blocked.length;
+    const tech = (Q.blocked || []).length;
     const S = R?.summary;
     const tripsVal = S ? `${S.trips}<small>рейсов</small>` : '<span class="skel" style="display:block;width:90px;height:26px"></span>';
     const tripsSub = S ? `${S.today} банкоматов · ${fmtKm(S.distance_km)} ${R.routing && !R.routing.available ? 'по прямой (оценка)' : 'по дорогам'} · ${fmtMin(S.duration_min)}` : 'считаем маршруты по дорогам…';
+    const workN = Q.working_count != null ? Q.working_count : items.length;
     document.getElementById('kpis').innerHTML = `
       <div class="kpi glow k-red"><div class="lab"><span class="ico">${ic('alert')}</span>Срочно сегодня</div>
-        <div class="val">${urgent.length}<small>банкоматов</small></div><div class="sub">деньги кончатся в ближайшие ~12 ч${tech ? ` · ещё ${tech} ждут техника` : ''}</div></div>
+        <div class="val">${urgent.length}<small>банкоматов</small></div><div class="sub">«Работают» · деньги кончатся ~12 ч${tech ? ` · ещё ${tech} ждут техника` : ''}</div></div>
       <div class="kpi glow k-amber"><div class="lab"><span class="ico">${ic('clock')}</span>Нужна инкассация</div>
-        <div class="val">${need.length}<small>банкоматов</small></div><div class="sub">срочность ≥ 5, в ближайшие ~2 суток</div></div>
+        <div class="val">${need.length}<small>банкоматов</small></div><div class="sub">срочность ≥ 5 · в очереди ${workN}</div></div>
       <div class="kpi glow k-blue"><div class="lab"><span class="ico">${ic('truck')}</span>Рейсы на сегодня</div>
         <div class="val">${tripsVal}</div><div class="sub">${tripsSub}</div></div>
       <div class="kpi glow k-green"><div class="lab"><span class="ico">${ic('cash')}</span>Довезти наличных</div>
@@ -308,16 +376,32 @@
   function renderBanner() {
     const el = document.getElementById('banner');
     const parts = [];
-    if (SETTINGS && SETTINGS.missing && SETTINGS.missing.length) {
-      const names = SETTINGS.items.filter((i) => SETTINGS.missing.includes(i.key)).map((i) => i.label.toLowerCase()).join(', ');
-      parts.push(`Цикл загрузки — ${SETTINGS.values.default_cycle_days} дн. по умолчанию: не заданы ${escapeHtml(names)}. <a href="/dashboard/savings.html#settings">Задать параметры</a>`);
+    if (networkMode) {
+      parts.push('Режим «Все банкоматы»: работающие ATM сети (Работает / Занят клиентом) — по вилоятам и филиалам, расстояние по дорогам. Офлайн и «нет связи» не показываем.');
+      if (NET?.summary?.skipped_not_working) {
+        parts.push(`Скрыто не работающих / без связи: ${NET.summary.skipped_not_working} из ${NET.summary.network_total || '—'} в сети.`);
+      }
+      if (NET?.summary?.without_drive) {
+        parts.push(`Без дорожного плеча: ${NET.summary.without_drive} ATM (нет координат ATM или филиала).`);
+      }
+    } else {
+      parts.push('Режим «Работают»: очередь инкассации только для ATM в статусе Работает/Занят (как в аналитике).');
+      if (Q && Q.excluded_not_working) {
+        parts.push(`Скрыто ${Q.excluded_not_working} не в статусе «Работают».`);
+      }
+      if (SETTINGS && SETTINGS.missing && SETTINGS.missing.length) {
+        const names = SETTINGS.items.filter((i) => SETTINGS.missing.includes(i.key)).map((i) => i.label.toLowerCase()).join(', ');
+        parts.push(`Цикл загрузки — ${SETTINGS.values.default_cycle_days} дн.: не заданы ${escapeHtml(names)}. <a href="/dashboard/savings.html#settings">Параметры</a>`);
+      }
     }
-    const rt = R?.routing;
-    const straight = (R?.trips || []).filter((t) => t.routing_provider !== 'osrm').length;
-    if (rt && !rt.available) {
-      parts.push(`<b>Сервис маршрутов по дорогам недоступен с сервера</b> (${escapeHtml(rt.base || '')}, пробовали напрямую и через прокси банка) — расстояния и время пока оценочные, по прямой. Повторная попытка через ${Math.ceil((rt.retry_in_sec || 0) / 60)} мин или по кнопке «Пересчитать».${rt.error ? `<br><span style="opacity:.75;font-size:12px">${escapeHtml(rt.error)}</span>` : ''}`);
-    } else if (straight) {
-      parts.push(`${straight} рейс(ов) посчитаны без дорожной карты (сервис маршрутов не ответил) — нажмите «Пересчитать».`);
+    if (!networkMode) {
+      const rt = R?.routing;
+      const straight = (R?.trips || []).filter((t) => t.routing_provider !== 'osrm').length;
+      if (rt && !rt.available) {
+        parts.push(`<b>Сервис маршрутов по дорогам недоступен с сервера</b> (${escapeHtml(rt.base || '')}, пробовали напрямую и через прокси банка) — расстояния и время пока оценочные, по прямой. Повторная попытка через ${Math.ceil((rt.retry_in_sec || 0) / 60)} мин или по кнопке «Пересчитать».${rt.error ? `<br><span style="opacity:.75;font-size:12px">${escapeHtml(rt.error)}</span>` : ''}`);
+      } else if (straight) {
+        parts.push(`${straight} рейс(ов) посчитаны без дорожной карты (сервис маршрутов не ответил) — нажмите «Пересчитать».`);
+      }
     }
     el.innerHTML = parts.length ? `<div class="banner">${ic('alert')}<div>${parts.join('<br>')}</div></div>` : '';
   }
@@ -333,24 +417,109 @@
     return `<span class="tag">${fmtD(p.visit_date)}</span>`;
   }
 
+  function renderNetworkList() {
+    const items = filteredNetwork();
+    document.getElementById('nList').textContent = items.length;
+    const el = document.getElementById('tab-list');
+    if (!NET) {
+      el.innerHTML = `<div class="empty"><b>Считаем дороги…</b>Загружаем всю сеть и плечи до филиалов.</div>`;
+      return;
+    }
+    if (!items.length) {
+      el.innerHTML = `<div class="empty"><b>Ничего не найдено</b>Измените вилоят или поиск.</div>`;
+      return;
+    }
+    // Группы: вилоят → МФО/филиал паспорта BTech
+    const groups = [];
+    let curR = null, curB = null;
+    for (const it of items) {
+      const reg = it.region || 'Без вилоята';
+      const mfo = it.mfo || '—';
+      const filial = it.branch_number || it.filial_code || it.mfo || '—';
+      const key = `${mfo}|${filial}`;
+      if (!curR || curR.region !== reg) {
+        curR = { region: reg, branches: [] };
+        groups.push(curR);
+        curB = null;
+      }
+      if (!curB || curB.key !== key) {
+        curB = {
+          key,
+          mfo: String(mfo),
+          filial: String(filial),
+          address: (it.depot_branch && (it.depot_branch.address || it.depot_branch.name)) || it.branch || '',
+          atms: [],
+        };
+        curR.branches.push(curB);
+      }
+      curB.atms.push(it);
+    }
+    const rows = [];
+    for (const g of groups) {
+      rows.push(`<tr class="group"><td colspan="8" style="background:#eef2ff;font-weight:800;padding:12px 16px">${escapeHtml(g.region)} · ${g.branches.reduce((n, b) => n + b.atms.length, 0)} ATM</td></tr>`);
+      for (const b of g.branches) {
+        const title = b.mfo === b.filial
+          ? `МФО / Филиал ${escapeHtml(b.filial)}`
+          : `МФО ${escapeHtml(b.mfo)} · Филиал ${escapeHtml(b.filial)}`;
+        rows.push(`<tr class="group"><td colspan="8" style="background:#f8fafc;font-weight:600;padding:10px 16px 10px 28px">${title}${b.address ? ` · ${escapeHtml(b.address)}` : ''} · ${b.atms.length} ATM</td></tr>`);
+        for (const it of b.atms) {
+          const road = it.drive_km != null
+            ? `<div class="num strong">${fmtKm(it.drive_km)}</div><div class="addr">${fmtMin(it.drive_min)}${it.drive_provider === 'osrm' ? '' : ' · оценка'}</div>`
+            : '<span style="color:var(--faint)">нет маршрута</span>';
+          const fill = it.fill_min != null ? `<div class="num strong">${fmtMin(it.fill_min)}</div><div class="addr">дорога + точка</div>` : '—';
+          rows.push(`<tr>
+            <td><div class="tid">${link(it.tid, it.atm_id)}</div>
+              <div class="addr" title="${escapeHtml(it.address || '')}">${escapeHtml(it.registry_terminal_id || '')}${it.address ? ' · ' + escapeHtml(it.address) : ''}</div></td>
+            <td class="addr">${escapeHtml(it.serial || '—')}</td>
+            <td><span class="tag">${escapeHtml(it.mfo || '—')}</span></td>
+            <td><span class="tag">${escapeHtml(it.branch_number || it.filial_code || '—')}</span></td>
+            <td>${depotLabel(it)}</td>
+            <td>${road}</td>
+            <td>${fill}</td>
+            <td><span class="tag">${OP_LABEL[it.operational] || it.operational || '—'}</span></td>
+          </tr>`);
+        }
+      }
+    }
+    el.innerHTML = `<table><thead><tr>
+      <th>Банкомат</th><th>Серийный</th><th>МФО</th><th>Филиал</th><th>Филиал выезда</th><th>Дорога</th><th>До точки</th><th>Статус</th>
+    </tr></thead><tbody>${rows.join('')}</tbody></table>
+    <div class="foot"><span>${items.length} банкоматов</span><span>Вилоят → МФО/филиал паспорта → ATM · расстояние по дорогам</span></div>`;
+  }
+
   function renderList() {
+    if (networkMode) { renderNetworkList(); return; }
     const items = filtered();
     document.getElementById('nList').textContent = items.length;
     const el = document.getElementById('tab-list');
+    if (!Q) {
+      el.innerHTML = `<div class="empty"><b>Загрузка…</b></div>`;
+      return;
+    }
     if (!items.length) {
       el.innerHTML = `<div class="empty"><b>${Q.items.length ? 'Ничего не найдено' : 'Рекомендаций пока нет'}</b>${Q.items.length ? 'Измените фильтр срочности, вилоят или поиск.' : 'Нужны данные сборщика BTech.'}</div>`;
       return;
     }
     const plan = planByRec(), blocked = new Set(Q.blocked);
     el.innerHTML = `<table><thead><tr>
-      <th style="width:60px">Срочн.</th><th>Банкомат</th><th>Остаток</th><th>Деньги кончатся</th><th>Довезти</th><th>Когда</th><th style="width:120px"></th></tr></thead><tbody>
+      <th style="width:56px">Срочн.</th><th>Банкомат</th><th>Филиал выезда</th><th>Дорога</th><th>До заправки</th>
+      <th>Остаток</th><th>Деньги кончатся</th><th>Довезти</th><th>Когда</th><th style="width:120px"></th></tr></thead><tbody>
       ${items.map((it) => {
         const pct = it.capacity_uzs ? Math.min(100, it.available_uzs / it.capacity_uzs * 100) : 0;
         const p = plan[it.id];
+        const road = it.drive_km != null
+          ? `<div class="num strong">${fmtKm(it.drive_km)}</div><div class="addr">${fmtMin(it.drive_min)} в одну сторону${it.drive_provider === 'osrm' ? '' : ' · оценка'}</div>`
+          : '<span style="color:var(--faint)">нет координат</span>';
+        const fill = it.fill_min != null
+          ? `<div class="num strong">${fmtMin(it.fill_min)}</div><div class="addr">дорога + время на точке</div>`
+          : '—';
         return `<tr class="row${openRow === it.id ? ' open' : ''}" data-id="${it.id}">
           <td><div class="score s${it.score}">${it.score}</div></td>
           <td><div class="tid">${link(it.tid, it.atm_id)}${it.needs_technician ? `<span class="tag red">${ic('wrench')}техник</span>` : ''}</div>
               <div class="addr" title="${escapeHtml(it.address || '')}">${escapeHtml([it.region, it.address].filter(Boolean).join(' · '))}</div></td>
+          <td>${depotLabel(it)}</td>
+          <td>${road}</td>
+          <td>${fill}</td>
           <td class="num"><div class="meter"><div class="bar ${pct < 20 ? 'low' : pct < 40 ? 'mid' : ''}"><span style="width:${pct}%"></span></div>
               <span><span class="strong">${fmtM(it.available_uzs)}</span> <span style="color:var(--faint)">/ ${fmtM(it.capacity_uzs)}</span></span></div></td>
           <td class="num"><span class="when ${whenCls(it.hours_to_empty)}">${fmtH(it.hours_to_empty)}</span></td>
@@ -360,19 +529,19 @@
             ? `<button class="btn sm ok" data-act="open" data-id="${it.id}" title="Отменить принятие">${ic('check')}Принято</button>`
             : `<button class="btn sm primary" data-act="accepted" data-id="${it.id}">Принять</button>`}</td>
         </tr>
-        <tr class="detail"><td colspan="7">
+        <tr class="detail"><td colspan="10">
           <div class="det-grid">
             <div><div class="k">Загрузить до</div><div class="v num">${fmtM(it.load_uzs)}${it.cycle_days ? ` <span style="color:var(--muted);font-weight:500">на ${(+it.cycle_days).toFixed(1).replace('.', ',')} дн.</span>` : ''}</div></div>
             <div><div class="k">Крайний срок загрузки</div><div class="v num">${fmtDT(it.due_at)}</div></div>
             <div><div class="k">Спрос в сутки</div><div class="v num">${fmtM(it.demand_per_day)} <span style="color:var(--muted);font-weight:500">${METHOD[it.method] || ''}</span></div></div>
-            <div><div class="k">Рейс</div><div class="v">${p && p.trip_label ? escapeHtml(p.trip_label) + (p.drive_km != null ? ` · ${fmtKm(p.drive_km)} от филиала` : '') : '—'}</div></div>
+            <div><div class="k">Рейс</div><div class="v">${p && p.trip_label ? escapeHtml(p.trip_label) + (p.drive_km != null ? ` · ${fmtKm(p.drive_km)} от филиала` : '') : (it.drive_km != null ? `${fmtKm(it.drive_km)} · ${fmtMin(it.drive_min)} от филиала` : '—')}</div></div>
           </div>
           ${notesTags(it.notes) ? `<div class="notes" style="margin-bottom:10px">${notesTags(it.notes)}</div>` : ''}
           <ul class="why">${it.reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>
           <div style="color:var(--faint);font-size:12px;margin-top:8px">Данные BTech ${fmtDT(it.polled_at)}${it.accepted_by ? ` · принял ${escapeHtml(it.accepted_by)} ${fmtDT(it.accepted_at)}` : ''}</div>
         </td></tr>`;
       }).join('')}</tbody></table>
-      <div class="foot"><span>${items.length} банкоматов</span><span>Нажмите на строку — подробности и причины срочности</span></div>`;
+      <div class="foot"><span>${items.length} работающих банкоматов</span><span>Нажмите на строку — подробности · расстояние по дорогам OSRM</span></div>`;
   }
 
   // ── Рейсы ──
@@ -531,25 +700,49 @@
       R = await r.json(); detailCache = {};
     } catch (e) { R = R || { trips: [], atms: [], summary: null }; }
     document.getElementById('nTrips').textContent = R.trips.length;
-    document.getElementById('exportAll').style.display = R.trips.length ? '' : 'none';
+    syncChrome();
     renderKpis(); renderBanner(); renderList();
     if (tab === 'trips') renderTrips();
   }
 
+  function fillRegions(list) {
+    const regions = [...new Set(list.map((i) => i.region).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+    const sel = document.getElementById('region'), cur = sel.value;
+    sel.innerHTML = '<option value="">Все вилояты</option>' + regions.map((r) => `<option ${r === cur ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('');
+  }
+
+  async function loadNetwork(refresh = false) {
+    document.getElementById('tab-list').innerHTML = `<div class="empty"><b>Считаем дороги по всей сети…</b>Это может занять несколько секунд.</div>`;
+    try {
+      NET = await fetch(`/api/incassation/network-distances${refresh ? '?refresh=true' : ''}`).then((r) => r.json());
+    } catch (e) {
+      NET = { atms: [], regions: [], summary: {} };
+    }
+    fillRegions(NET.atms || []);
+    const s = NET.summary || {};
+    document.getElementById('fresh').textContent =
+      `Вся сеть · ${s.atms || 0} ATM · ${s.with_drive || 0} с дистанцией · ${s.regions || 0} вилоятов`;
+    document.getElementById('freshDot').classList.toggle('stale', false);
+    syncChrome();
+    renderKpis(); renderBanner(); renderList();
+  }
+
   async function load() {
+    if (networkMode) return loadNetwork();
     const [q, s] = await Promise.all([
-      fetch('/api/incassation/queue?min_score=1&trips=false').then((r) => r.json()),
+      fetch('/api/incassation/queue?min_score=1&trips=false&working_only=true').then((r) => r.json()),
       fetch('/api/settings/economics').then((r) => r.ok ? r.json() : null).catch(() => null),
     ]);
     Q = q; SETTINGS = s;
-    const regions = [...new Set(Q.items.map((i) => i.region).filter(Boolean))].sort();
-    const sel = document.getElementById('region'), cur = sel.value;
-    sel.innerHTML = '<option value="">Все вилояты</option>' + regions.map((r) => `<option ${r === cur ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('');
+    fillRegions(Q.items || []);
     const last = Q.items.map((i) => i.polled_at).filter(Boolean).sort().pop();
     const age = last ? (Date.now() - new Date(last)) / 36e5 : null;
-    document.getElementById('fresh').textContent = last ? `Данные BTech на ${fmtDT(last)}` : 'Нет данных BTech';
+    document.getElementById('fresh').textContent = last
+      ? `Данные BTech на ${fmtDT(last)} · «Работают» ${Q.working_count ?? Q.items.length}`
+      : 'Нет данных BTech';
     document.getElementById('freshDot').classList.toggle('stale', age == null || age > 3);
-    document.getElementById('nTech').textContent = Q.blocked.length;
+    document.getElementById('nTech').textContent = (Q.blocked || []).length;
+    syncChrome();
     renderKpis(); renderBanner(); renderList();
   }
 
@@ -575,13 +768,23 @@
     const p = e.target.closest('[data-print]'); if (p) printTrip(p.dataset.print);
   });
   document.getElementById('tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const b = e.target.closest('button'); if (!b || networkMode) return;
     tab = b.dataset.tab;
     document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
-    document.getElementById('tab-list').style.display = tab === 'list' ? '' : 'none';
-    document.getElementById('tab-trips').style.display = tab === 'trips' ? '' : 'none';
-    document.getElementById('scoreSeg').style.display = tab === 'list' ? '' : 'none';
+    syncChrome();
     if (tab === 'trips') renderTrips();
+  });
+  document.getElementById('workSeg').addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const nextNet = b.dataset.work === '0';
+    if (nextNet === networkMode) return;
+    networkMode = nextNet;
+    document.querySelectorAll('#workSeg button').forEach((x) => x.classList.toggle('on', x === b));
+    tab = 'list';
+    document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x.dataset.tab === 'list'));
+    syncChrome();
+    await load();
+    if (!networkMode) loadRoutes();
   });
   document.getElementById('scoreSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -589,9 +792,56 @@
     document.querySelectorAll('#scoreSeg button').forEach((x) => x.classList.toggle('on', x === b));
     renderList();
   });
-  const rerender = () => { renderList(); if (tab === 'trips') renderTrips(); };
+  const rerender = () => { renderList(); renderKpis(); if (!networkMode && tab === 'trips') renderTrips(); };
   document.getElementById('q').addEventListener('input', rerender);
   document.getElementById('region').addEventListener('change', rerender);
+  document.getElementById('exportQueue').addEventListener('click', async (e) => {
+    const b = e.currentTarget, html = b.innerHTML;
+    const reg = document.getElementById('region').value;
+    if (networkMode) {
+      const rows = filteredNetwork();
+      if (!rows.length) { alert('Нет строк для выгрузки — измените фильтр.'); return; }
+      b.disabled = true; b.innerHTML = `<svg class="i spin"><use href="#i-refresh"/></svg>Готовлю Excel…`;
+      try {
+        const r = await fetch('/api/incassation/network-distances/export.xlsx', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ atm_ids: rows.map((i) => i.atm_id), region: reg || null }),
+        });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = `ATM_rasstoyanie_filial_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      } catch (err) { alert('Не удалось выгрузить: ' + err.message); }
+      b.disabled = false; b.innerHTML = html; syncChrome();
+      return;
+    }
+    const rows = filtered();
+    if (!rows.length) { alert('Нет строк для выгрузки — измените фильтр.'); return; }
+    b.disabled = true; b.innerHTML = `<svg class="i spin"><use href="#i-refresh"/></svg>Готовлю Excel…`;
+    try {
+      const label = minScore === 'tech' ? 'Ждут техника'
+        : minScore >= 8 ? 'Сегодня · срочность 8–10'
+        : minScore >= 5 ? 'Нужна инкассация · ≥ 5' : 'Все срочности';
+      const r = await fetch('/api/incassation/queue/export.xlsx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rec_ids: rows.map((i) => i.id),
+          region: reg || null,
+          filter_label: 'Работают · ' + label + (reg ? ` · ${reg}` : ''),
+          working_only: true,
+        }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.status);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = `План_инкассации_очередь_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) { alert('Не удалось выгрузить: ' + err.message); }
+    b.disabled = false; b.innerHTML = html; syncChrome();
+  });
   document.getElementById('exportAll').addEventListener('click', async (e) => {
     const b = e.currentTarget, html = b.innerHTML;
     b.disabled = true; b.innerHTML = `<svg class="i spin"><use href="#i-refresh"/></svg>Готовлю маршрутные листы…`;
@@ -607,13 +857,21 @@
   });
   document.getElementById('refresh').addEventListener('click', async (e) => {
     const b = e.currentTarget; b.disabled = true; b.querySelector('svg').classList.add('spin');
-    await fetch('/api/incassation/queue/refresh', { method: 'POST' }).catch(() => {});
-    await load(); await loadRoutes(true);
+    if (networkMode) {
+      await loadNetwork(true);
+    } else {
+      await fetch('/api/incassation/queue/refresh', { method: 'POST' }).catch(() => {});
+      await load(); await loadRoutes(true);
+    }
     b.disabled = false; b.querySelector('svg').classList.remove('spin');
   });
 
-  load().then(() => loadRoutes());
-  setInterval(() => { load(); loadRoutes(); }, 5 * 60 * 1000);
+  // Сначала очередь (быстро), рейсы — в фоне: OSRM не должен блокировать открытие страницы
+  load().then(() => { if (!networkMode) loadRoutes(); });
+  setInterval(() => {
+    if (networkMode) loadNetwork();
+    else { load(); loadRoutes(); }
+  }, 5 * 60 * 1000);
 </script>
 <script src="/dashboard/js/auth-nav.js"></script>
 </body>

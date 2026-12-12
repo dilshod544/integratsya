@@ -83,7 +83,7 @@ import atm_monitor.forecast as atm_forecast
 import atm_monitor.history as atm_history
 import atm_monitor.scheduler as atm_collector
 from core import ai_assistant, atm_analytics, atm_income, atm_live, auth, economics, savings
-from core import atm_abc, atm_encashments
+from core import atm_abc, atm_branch_network, atm_encashments
 from core import incassation_plan as inc_plan
 from core.config import (
     AUTH_DISABLED,
@@ -1745,8 +1745,68 @@ def incassation_queue(
     max_stops: int = Query(12, ge=1, le=60),
     roads: bool = Query(False, description="Маршрут по дорогам (OSRM) — медленнее"),
     trips: bool = Query(True, description="Строить рейсы (false — только очередь, быстрее)"),
+    working_only: bool = Query(True, description="Только «Работают» как в аналитике (working+busy)"),
 ):
-    return inc_plan.queue_with_routes(min_score, route_min_score, max_stops, roads, build_trips=trips)
+    return inc_plan.queue_with_routes(
+        min_score, route_min_score, max_stops, roads, build_trips=trips, working_only=working_only,
+    )
+
+
+class QueueExportRequest(BaseModel):
+    rec_ids: Optional[List[int]] = None
+    region: Optional[str] = None
+    filter_label: Optional[str] = None
+    working_only: bool = True
+
+
+@app.post("/api/incassation/queue/export.xlsx", summary="Очередь инкассации с расстоянием до филиала (Excel)")
+def incassation_queue_export(payload: QueueExportRequest):
+    data = inc_plan.queue_with_routes(min_score=1, build_trips=False, working_only=payload.working_only)
+    items = data["items"]
+    if payload.rec_ids is not None:
+        want = set(payload.rec_ids)
+        order = {rid: i for i, rid in enumerate(payload.rec_ids)}
+        items = [it for it in items if it["id"] in want]
+        items.sort(key=lambda it: order.get(it["id"], 10**9))
+    if payload.region:
+        items = [it for it in items if it.get("region") == payload.region]
+    content = inc_plan.export_queue_xlsx(
+        items, region=payload.region, filter_label=payload.filter_label,
+    )
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="incassation_queue_{stamp}.xlsx"'},
+    )
+
+
+@app.get("/api/incassation/network-distances", summary="Вся сеть ATM: расстояние по дорогам до своего/ближайшего филиала")
+def incassation_network_distances(refresh: bool = Query(False)):
+    return atm_branch_network.network_distances(refresh=refresh)
+
+
+class NetworkExportRequest(BaseModel):
+    atm_ids: Optional[List[int]] = None
+    region: Optional[str] = None
+
+
+@app.post("/api/incassation/network-distances/export.xlsx", summary="Excel: все банкоматы и расстояние до филиала")
+def incassation_network_export(payload: NetworkExportRequest):
+    data = atm_branch_network.network_distances()
+    items = data["atms"]
+    if payload.atm_ids is not None:
+        want = set(payload.atm_ids)
+        items = [it for it in items if int(it["atm_id"]) in want]
+    if payload.region:
+        items = [it for it in items if it.get("region") == payload.region]
+    content = atm_branch_network.export_network_xlsx(items, region=payload.region)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="atm_branch_distances_{stamp}.xlsx"'},
+    )
 
 
 @app.get("/api/incassation/route-plan", summary="Рейсы инкассации на сегодня строго по дорогам: филиал → банкоматы → филиал")

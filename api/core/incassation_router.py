@@ -251,7 +251,7 @@ def canonical_region(*parts: Any) -> Optional[str]:
         if place in blob:
             return _PLACE_TO_REGION[place]
 
-    if "тошкент" in blob:
+    if "тошкент" in blob or "ташкент" in blob or "toshkent" in blob or "tashkent" in blob:
         return "Тошкент шаҳри"
     return None
 
@@ -652,6 +652,22 @@ def _reachable(url: str, proxy: Optional[str]) -> bool:
         return False
 
 
+def osrm_is_down() -> bool:
+    """Совместимость: True, если circuit breaker (routing_status) закрыт."""
+    return not routing_status()["available"]
+
+
+def mark_osrm_down(seconds: float = DOWN_FOR_SEC) -> None:
+    """Продлить cooldown после явного сбоя table/route."""
+    global _down_until, _down_reason
+    import time as _time
+    with _state_lock:
+        _down_until = max(_down_until, _time.time() + seconds)
+        _down_reason = _down_reason or "cooldown"
+    log.warning("OSRM cooldown %.0fs — используем оценку по прямой", seconds)
+
+
+
 def _fetch_json(url: str, timeout: int = 15, attempts: int = 3) -> Optional[Dict[str, Any]]:
     """GET JSON с OSRM. Пробует пути (напрямую / прокси банка) × (urllib / curl) и
     запоминает сработавший. Если не сработал ни один — DOWN_FOR_SEC сразу отвечает None,
@@ -772,12 +788,14 @@ def straight_leg(a: Dict[str, Any], b: Dict[str, Any], speed_kmh: float = AVG_SP
 def road_matrix(
     sources: Sequence[Dict[str, Any]],
     destinations: Sequence[Dict[str, Any]],
-    timeout: int = 20,
+    timeout: int = 3,
 ) -> Tuple[List[List[float]], List[List[float]], str]:
     """Время (мин) и расстояние (км) по дорогам от каждой точки sources до каждой destinations.
 
     OSRM table, порциями до OSRM_TABLE_MAX точек. Пара, которую OSRM не посчитал, и весь
-    расчёт без связи с OSRM — по прямой × ROAD_FACTOR. Третий элемент — "osrm" или "straight"."""
+    расчёт без связи с OSRM — по прямой × ROAD_FACTOR. Третий элемент — "osrm" или "straight".
+
+    Если OSRM недоступен (DNS/таймаут) — сразу прямая оценка, без повторных долгих ожиданий."""
     n, m = len(sources), len(destinations)
     minutes = [[0.0] * m for _ in range(n)]
     kms = [[0.0] * m for _ in range(n)]
@@ -786,24 +804,32 @@ def road_matrix(
             minutes[i][j], kms[i][j] = straight_leg(a, b)
     if not n or not m:
         return minutes, kms, "straight"
+    if osrm_is_down():
+        return minutes, kms, "straight"
     provider = "osrm"
     src_step = max(1, min(n, OSRM_TABLE_MAX // 2))
     dst_step = max(1, OSRM_TABLE_MAX - src_step)
     for si in range(0, n, src_step):
         src = list(sources[si:si + src_step])
         for di in range(0, m, dst_step):
+            if osrm_is_down():
+                provider = "straight"
+                break
             dst = list(destinations[di:di + dst_step])
             pts = src + dst
             coords = ";".join(f"{float(p['lon']):.6f},{float(p['lat']):.6f}" for p in pts)
             s_idx = ";".join(str(k) for k in range(len(src)))
             d_idx = ";".join(str(len(src) + k) for k in range(len(dst)))
-            payload = _osrm_get(
+            # Одна попытка, короткий timeout — иначе страница «План» висит десятки секунд
+            payload = _fetch_json(
                 f"{OSRM_BASE}/table/v1/driving/{coords}?sources={s_idx}&destinations={d_idx}"
                 "&annotations=duration,distance",
-                timeout,
+                timeout=timeout,
+                attempts=1,
             )
-            if not payload:
+            if not payload or payload.get("code") != "Ok":
                 provider = "straight"
+                mark_osrm_down()
                 continue
             for i, row in enumerate(payload.get("durations") or []):
                 for j, sec in enumerate(row):
