@@ -135,12 +135,24 @@
       if (!picker || !sel) return;
       picker.style.display = imports.length ? 'inline-flex' : 'none';
       sel.innerHTML = '';
-      imports.forEach(i => {
-        const opt = document.createElement('option');
-        opt.value = String(i.id);
-        opt.textContent = i.period_label;
-        sel.appendChild(opt);
+      const byYear = new Map();
+      (imports || []).forEach((i) => {
+        const y = String(i.period || '').slice(0, 4) || '—';
+        if (!byYear.has(y)) byYear.set(y, []);
+        byYear.get(y).push(i);
       });
+      for (const [year, items] of byYear) {
+        const group = document.createElement('optgroup');
+        group.label = `Год ${year}`;
+        items.forEach((i) => {
+          const opt = document.createElement('option');
+          opt.value = String(i.id);
+          // Всегда «Месяц YYYY», чтобы год был виден и в закрытом select
+          opt.textContent = i.period_label || i.period || '—';
+          group.appendChild(opt);
+        });
+        sel.appendChild(group);
+      }
       if (current) sel.value = String(current.id);
     }
 
@@ -575,6 +587,13 @@
         
         document.getElementById('lbl-cash').textContent = selectedRole ? `Кассиров${filterLabel}` : 'Всего кассиров';
         document.getElementById('k-cash').textContent = s.cashiers || 0;
+        const staffSlots = s.staff_slots != null ? s.staff_slots : s.staff_count;
+        const cashSub = document.getElementById('k-cash-sub');
+        if (cashSub) {
+          cashSub.textContent = staffSlots != null
+            ? `штат: ${nf.format(staffSlots)} · кассиров в выборке: ${nf.format(s.cashiers || 0)}`
+            : 'в текущей выборке';
+        }
         document.getElementById('k-bek-front').textContent = `${s.bek_pct || 0}% / ${s.front_pct || 0}%`;
         const bekFrontSub = document.getElementById('k-bek-front-sub');
         if (bekFrontSub) {

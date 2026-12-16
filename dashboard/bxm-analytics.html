@@ -10,7 +10,7 @@
   <script src="/dashboard/js/utils.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=bxm9">
+  <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=periods2">
   <link rel="stylesheet" href="/dashboard/css/bxm-analytics.css?v=9">
 </head>
 <body>
@@ -68,8 +68,8 @@
       <span id="notice-text">Загрузка…</span>
       <label class="period-picker" id="period-picker" style="display:none">
         <i data-lucide="calendar" style="width:16px;height:16px"></i>
-        Период:
-        <select id="period-select"></select>
+        Месяц и год:
+        <select id="period-select" title="Отчётный месяц и год"></select>
       </label>
     </div>
 
@@ -116,7 +116,7 @@
               <th style="width:48px">№</th>
               <th>БХМ / Филиал</th>
               <th id="th-channel">БЭК / ФРОНТ</th>
-              <th>Кассиров</th>
+              <th>Кассиров / штат</th>
               <th>Всего операций</th>
               <th>Доля %</th>
               <th></th>
@@ -177,7 +177,7 @@
       </article>
       <article class="bxm-metric staff">
         <div class="top">
-          <div class="title">Кассиров / работают</div>
+          <div class="title">Кассиров / штат</div>
           <div class="ico"><i data-lucide="users" style="width:18px;height:18px"></i></div>
         </div>
         <div>
@@ -333,7 +333,7 @@
     </section>
   </main>
 
-  <script src="/dashboard/js/bxm-analytics.js?v=9"></script>
+  <script src="/dashboard/js/bxm-analytics.js?v=10"></script>
   <script src="/dashboard/js/auth-nav.js"></script>
 </body>
 </html>

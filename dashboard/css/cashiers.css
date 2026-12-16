@@ -312,6 +312,7 @@
     }
     .period-picker select {
       height: 34px;
+      min-width: 160px;
       padding: 0 12px;
       border: 1px solid #86efac;
       border-radius: 10px;

@@ -1,5 +1,5 @@
 const API = location.origin;
-const CACHE = 'v=3';
+const CACHE = 'v=4';
 
 let PAGES = [];
 let ROLES = [];

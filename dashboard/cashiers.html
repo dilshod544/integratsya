@@ -13,7 +13,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
 
-  <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=periods1">
+  <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=periods2">
 </head>
 <body>
 
@@ -78,8 +78,8 @@
       <span id="notice-text">Загрузка последних данных…</span>
       <label class="period-picker" id="period-picker" style="display:none">
         <i data-lucide="calendar" style="width:16px;height:16px"></i>
-        Отчётный период:
-        <select id="period-select" onchange="onPeriodSelect()"></select>
+        Месяц и год:
+        <select id="period-select" onchange="onPeriodSelect()" title="Отчётный месяц и год"></select>
       </label>
     </div>
 
@@ -91,7 +91,7 @@
           <div class="kpi-icon"><i data-lucide="users"></i></div>
         </div>
         <div class="kpi-value" id="k-cash">—</div>
-        <div class="kpi-sub">В текущей выборке</div>
+        <div class="kpi-sub" id="k-cash-sub">штат: — · в текущей выборке</div>
       </div>
 
       <div class="kpi-card">
@@ -405,7 +405,7 @@
     </div>
   </div>
 
-  <script src="/dashboard/js/cashiers.js?v=bxm2"></script>
+  <script src="/dashboard/js/cashiers.js?v=bxm3"></script>
 <script src="/dashboard/js/auth-nav.js"></script>
 </body>
 </html>

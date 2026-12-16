@@ -3,8 +3,9 @@
 
 Хранилище — таблицы roles / users в общей базе PostgreSQL. Пароли хэшируются pbkdf2_hmac.
 
-Права — на «page-key» (видимость модуля/слоя). Импорт и служебные экраны —
-только у is_admin. PAGE_DEFINITIONS — единый источник для админки и auth_gate.
+Права — на «page-key» (видимость модуля/слоя и отдельные импорты).
+Служебные экраны (/admin, data-console, atm-monitor) — только is_admin.
+PAGE_DEFINITIONS — единый источник для админки и auth_gate.
 """
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import hashlib
 import json
 import logging
 import secrets
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .db import connect
 
@@ -20,7 +21,7 @@ log = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════
-# PAGE-KEYS — видимость модулей (без импорта)
+# PAGE-KEYS — видимость модулей и импортов
 # ═══════════════════════════════════════════════════════════
 
 # parent — вложенность в админке (карточка → кнопки/вкладки внутри).
@@ -128,10 +129,109 @@ PAGE_DEFINITIONS: List[Dict[str, Any]] = [
         "html": ["/dashboard/cashiers.html", "/dashboard/cashier-detail.html"],
         "api_prefixes": ["/api/cashiers"],
     },
+    # ── Импорты (выдаются отдельно в админке, без смены пароля) ──
+    {
+        "key": "import_hub",
+        "label": "Центр импорта",
+        "hint": "Страница выбора типа импорта",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": None,
+        "kind": "home_card",
+        "html": ["/dashboard/import.html"],
+        "api_prefixes": [],
+    },
+    {
+        "key": "import_atms",
+        "label": "Импорт банкоматов",
+        "hint": "Загрузка и очистка реестра ATM",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-atms.html"],
+        "api_prefixes": ["/api/atms/import"],
+    },
+    {
+        "key": "import_branches",
+        "label": "Импорт филиалов",
+        "hint": "Загрузка и очистка реестра филиалов",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-branches.html"],
+        "api_prefixes": ["/api/branches/import"],
+    },
+    {
+        "key": "import_branch_balances",
+        "label": "Импорт остатков филиалов",
+        "hint": "Кассовые остатки и отчёт ledger",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-branch-balances.html"],
+        "api_prefixes": [
+            "/api/branches/balances",
+            "/api/branch-ledger/import",
+            "/api/branch-ledger/imports",
+        ],
+    },
+    {
+        "key": "import_cash_equipment",
+        "label": "Импорт кассовой техники",
+        "hint": "Список техники филиалов (XLSX)",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-cash-equipment.html"],
+        "api_prefixes": ["/api/cash-equipment/import"],
+    },
+    {
+        "key": "import_vash",
+        "label": "Импорт ВАШ",
+        "hint": "Шохобча и операции ВАШ",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-vash.html"],
+        "api_prefixes": [
+            "/api/vash/import",
+            "/api/vash/imports",
+            "/api/vash/operations/import",
+            "/api/vash/operations/imports",
+        ],
+    },
+    {
+        "key": "import_sqb_rates",
+        "label": "Импорт курсов SQB",
+        "hint": "Загрузка курсов валют из Excel",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-sqb-rates.html"],
+        "api_prefixes": ["/api/sqb-rates/import"],
+    },
+    {
+        "key": "import_cashiers",
+        "label": "Импорт кассиров",
+        "hint": "Месячные отчёты KPI кассиров",
+        "group": "imports",
+        "group_label": "Импорты данных",
+        "parent": "import_hub",
+        "kind": "feature",
+        "html": ["/dashboard/import-cashiers.html"],
+        "api_prefixes": ["/api/cashiers/import", "/api/cashiers/imports"],
+    },
 ]
 
 PAGE_KEYS = [p["key"] for p in PAGE_DEFINITIONS]
 PAGE_BY_KEY = {p["key"]: p for p in PAGE_DEFINITIONS}
+IMPORT_PAGE_KEYS = frozenset(p["key"] for p in PAGE_DEFINITIONS if p["group"] == "imports")
 
 # Хабы без чувствительных данных — любому вошедшему.
 FREE_HTML_PATHS = {
@@ -142,20 +242,12 @@ FREE_HTML_PATHS = {
     "/uzbekistan_regional.geojson",
 }
 
-# Только администратор (импорт / служебное).
+# Только администратор (служебные экраны; импорты — через page-keys).
 ADMIN_ONLY_PREFIXES = (
     "/admin",
     "/api/data-console",
-    "/dashboard/import",
     "/dashboard/data-console.html",
     "/dashboard/atm-monitor.html",
-    "/dashboard/import-vash.html",
-    "/dashboard/import-atms.html",
-    "/dashboard/import-branches.html",
-    "/dashboard/import-cash-equipment.html",
-    "/dashboard/import-branch-balances.html",
-    "/dashboard/import-sqb-rates.html",
-    "/dashboard/import-cashiers.html",
 )
 
 PUBLIC_PATHS = {
@@ -174,23 +266,33 @@ PASSWORD_CHANGE_ALLOWED = {
 }
 
 
+def _api_prefix_matches(path: str, prefix: str) -> bool:
+    if path == prefix or path.rstrip("/") == prefix:
+        return True
+    return path.startswith(prefix + "/") or path.startswith(prefix + "?")
+
+
 def resolve_page_keys(path: str) -> List[str]:
-    """Путь → все page-key, которые его покрывают (достаточно одного у пользователя)."""
-    keys: List[str] = []
+    """Путь → page-key. Для HTML — все совпадения; для API — только самые длинные
+    префиксы (чтобы /api/atms/import требовал import_atms, а не atm_map)."""
+    html_keys: List[str] = []
+    api_matches: List[Tuple[int, str]] = []
     for pdef in PAGE_DEFINITIONS:
         if path in pdef["html"]:
-            keys.append(pdef["key"])
+            html_keys.append(pdef["key"])
             continue
+        best_len = 0
         for prefix in pdef["api_prefixes"]:
-            if (
-                path == prefix
-                or path.startswith(prefix + "/")
-                or path.startswith(prefix + "?")
-                or path.rstrip("/") == prefix
-            ):
-                keys.append(pdef["key"])
-                break
-    return keys
+            if _api_prefix_matches(path, prefix):
+                best_len = max(best_len, len(prefix))
+        if best_len:
+            api_matches.append((best_len, pdef["key"]))
+    if html_keys:
+        return list(dict.fromkeys(html_keys))
+    if not api_matches:
+        return []
+    max_len = max(ln for ln, _ in api_matches)
+    return list(dict.fromkeys(k for ln, k in api_matches if ln == max_len))
 
 
 def resolve_page_key(path: str) -> Optional[str]:
@@ -215,10 +317,13 @@ def user_can_access(user: Dict[str, Any], path: str) -> bool:
         return True
     if is_admin_only_path(path):
         return False
+    allowed = set(user.get("pages") or [])
+    # Хаб импорта доступен при любом import_* праве
+    if path == "/dashboard/import.html":
+        return bool(allowed.intersection(IMPORT_PAGE_KEYS))
     keys = resolve_page_keys(path)
     if not keys:
         return True  # статика / неразмеченное — данные закрыты на /api/*
-    allowed = set(user.get("pages") or [])
     return bool(allowed.intersection(keys))
 
 

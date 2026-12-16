@@ -131,7 +131,7 @@
             <small style="color:#64748b">ср. ${nf.format(b.avg_per_cashier || 0)} опер./кассир</small>
           </td>
           <td style="min-width:170px">${channelCell}</td>
-          <td style="font-weight:750">${nf.format(b.cashiers || 0)}</td>
+          <td style="font-weight:750">${nf.format(b.cashiers || 0)}${(b.staff_count != null && Number(b.staff_count) > 0) ? ` <span style="color:#64748b;font-weight:600">/ ${nf.format(b.staff_count)}</span>` : ''}</td>
           <td style="font-weight:850;font-size:15px">${nf.format(b.operations || 0)}</td>
           <td style="font-weight:750;color:#0f766e">${(b.pct || 0).toLocaleString('ru-RU')}%</td>
           <td style="color:#2563eb;font-weight:800;white-space:nowrap">Открыть →</td>
@@ -204,7 +204,14 @@
     $('d-ops').textContent = meta ? nf.format(meta.operations) : '—';
     $('d-share').textContent = meta ? `${(meta.pct || 0).toLocaleString('ru-RU')}% от всей сети` : '—';
     $('d-cash').textContent = meta ? nf.format(meta.cashiers) : '—';
-    $('d-avg').textContent = meta ? `ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир` : '—';
+    if (meta) {
+      const staff = meta.staff_count != null ? Number(meta.staff_count) : null;
+      $('d-avg').textContent = staff != null && staff > 0
+        ? `штат: ${nf.format(staff)} · ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`
+        : `ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`;
+    } else {
+      $('d-avg').textContent = '—';
+    }
     $('d-prod').textContent = meta ? nf.format(meta.avg_per_cashier || 0) : '—';
     $('d-insight-rank').innerHTML = idx >= 0
       ? `№${idx + 1}<small>из ${nf.format(allStats.length)} БХМ</small>`
@@ -216,8 +223,11 @@
     const s = summary || {};
     const working = s.working_cashiers ?? '—';
     const total = s.cashiers ?? detailCashiers.length;
+    const staff = s.staff_slots != null ? s.staff_slots : (s.staff_count != null ? s.staff_count : null);
     $('d-cash').textContent = `${nf.format(total)}`;
-    $('d-avg').textContent = `работают: ${nf.format(working)}`;
+    $('d-avg').textContent = staff != null && Number(staff) > 0
+      ? `работают: ${nf.format(working)} · штат: ${nf.format(staff)}`
+      : `работают: ${nf.format(working)}`;
 
     const load = s.avg_load_percent;
     $('d-load').textContent = load != null ? `${nf1.format(load)}%` : '—';
@@ -496,12 +506,23 @@
     if (picker && sel) {
       picker.style.display = imports.length ? 'inline-flex' : 'none';
       sel.innerHTML = '';
+      const byYear = new Map();
       imports.forEach((i) => {
-        const opt = document.createElement('option');
-        opt.value = String(i.id);
-        opt.textContent = i.period_label;
-        sel.appendChild(opt);
+        const y = String(i.period || '').slice(0, 4) || '—';
+        if (!byYear.has(y)) byYear.set(y, []);
+        byYear.get(y).push(i);
       });
+      for (const [year, items] of byYear) {
+        const group = document.createElement('optgroup');
+        group.label = `Год ${year}`;
+        items.forEach((i) => {
+          const opt = document.createElement('option');
+          opt.value = String(i.id);
+          opt.textContent = i.period_label || i.period || '—';
+          group.appendChild(opt);
+        });
+        sel.appendChild(group);
+      }
       if (d.import) {
         selectedImport = String(d.import.id);
         sel.value = selectedImport;

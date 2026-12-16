@@ -1,7 +1,7 @@
 """Analytics calculation engine for cashier performance, workload, and report generation."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any, Dict, List, Optional
 
 from ..db import connect
@@ -184,6 +184,9 @@ def _enrich(x: dict, detail: bool = False):
     if not x.get('employee_number'):
         x['employee_number'] = raw.get('employee_number', '') if isinstance(raw, dict) else ''
     x['branch_name'] = clean_branch_name(x.get('branch_name', ''))
+    x['staff_count'] = _staff_value(x)
+    if x.get('branch_code') is not None:
+        x['branch_code'] = str(x.get('branch_code') or '').strip() or None
 
     # Prefer Excel load_percent persisted on the row; recompute only if missing.
     lp = float(x.get('load_percent') or 0)
@@ -388,9 +391,12 @@ def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role:
     maternity_all = [x for x in rows if x.get('hr_status_code') == 'maternity']
     maternity = [x for x in maternity_all if not is_uncovered_absence(x)]
     count = lambda pred: sum(1 for x in rows if pred(x))
+    staff_total = total_staff_slots(rows)
     return {
         'cashiers': len(rows),
         'working_cashiers': len(working),
+        'staff_slots': staff_total,
+        'staff_count': staff_total,  # alias for UI
         'operations': round(total_ops),
         'minutes': round(total_min),
         'hours': round(total_min / 60, 1),
@@ -419,17 +425,54 @@ def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role:
     }
 
 
+def _staff_value(row: Dict[str, Any]) -> int:
+    try:
+        n = int(round(float(row.get('staff_count') or 0)))
+    except (TypeError, ValueError):
+        return 0
+    return n if n > 0 else 0
+
+
+def pick_branch_staff_count(values: List[int]) -> int:
+    """One штат per branch: Excel repeats the same number on every cashier row.
+
+    Never sum/multiply by headcount. If values conflict, take the most common;
+    on a tie prefer the larger figure (safer for approved slots).
+    """
+    vals = [int(v) for v in values if v and int(v) > 0]
+    if not vals:
+        return 0
+    counts = Counter(vals)
+    return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+
+def staff_slots_by_branch(rows: List[Dict[str, Any]]) -> Dict[str, int]:
+    """branch_name → approved staff slots (Штатлари сони), once per branch."""
+    by: dict[str, list[int]] = {}
+    for x in rows:
+        name = (x.get('branch_name') or '').strip() or 'Не указан'
+        by.setdefault(name, []).append(_staff_value(x))
+    return {name: pick_branch_staff_count(vals) for name, vals in by.items()}
+
+
+def total_staff_slots(rows: List[Dict[str, Any]]) -> int:
+    """Sum of unique-per-branch штат across the given rows."""
+    return int(sum(staff_slots_by_branch(rows).values()))
+
+
 def _bxm_stats(rows: List[Dict[str, Any]], role: Optional[str] = None) -> List[Dict[str, Any]]:
     """Операции по каждому БХМ: сумма по убыванию + доля от общей суммы.
 
     role=back|front → operations and channel totals only for that side.
+    staff_count is taken once per branch (Excel «Штатлари сони»), never summed by rows.
     """
     role_q = str(role or '').strip().lower()
-    buckets: dict[str, dict[str, float]] = {}
+    buckets: dict[str, dict[str, Any]] = {}
     for x in rows:
         name = (x.get('branch_name') or '').strip() or 'Не указан'
         b = buckets.setdefault(name, {
             'operations': 0.0, 'cashiers': 0.0, 'bek': 0.0, 'front': 0.0,
+            'staff_vals': [],
         })
         b['operations'] += _top_metric_value(x, role)
         bek = float(x.get('bek_count', 0) or 0)
@@ -442,15 +485,18 @@ def _bxm_stats(rows: List[Dict[str, Any]], role: Optional[str] = None) -> List[D
             b['bek'] += bek
             b['front'] += front
         b['cashiers'] += 1
+        b['staff_vals'].append(_staff_value(x))
     total_ops = sum(v['operations'] for v in buckets.values()) or 0.0
     out = []
     for name, v in buckets.items():
         ops = round(v['operations'])
         cashiers = int(v['cashiers'])
+        staff = pick_branch_staff_count(v['staff_vals'])
         out.append({
             'branch_name': name,
             'operations': ops,
             'cashiers': cashiers,
+            'staff_count': staff,
             'bek_operations': round(v['bek']),
             'front_operations': round(v['front']),
             'avg_per_cashier': round(ops / cashiers) if cashiers else 0,

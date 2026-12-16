@@ -10,17 +10,21 @@
     atm_calendar: ['/dashboard/incassation.html'],
     treasury: ['/dashboard/branch-cash.html'],
     hr_cashiers: ['/dashboard/cashiers.html', '/dashboard/cashier-detail.html'],
+    import_hub: ['/dashboard/import.html'],
+    import_atms: ['/dashboard/import-atms.html'],
+    import_branches: ['/dashboard/import-branches.html'],
+    import_branch_balances: ['/dashboard/import-branch-balances.html'],
+    import_cash_equipment: ['/dashboard/import-cash-equipment.html'],
+    import_vash: ['/dashboard/import-vash.html'],
+    import_sqb_rates: ['/dashboard/import-sqb-rates.html'],
+    import_cashiers: ['/dashboard/import-cashiers.html'],
   };
-  // Импорт и служебное — только admin (сервер тоже режет)
+  const IMPORT_KEYS = [
+    'import_hub', 'import_atms', 'import_branches', 'import_branch_balances',
+    'import_cash_equipment', 'import_vash', 'import_sqb_rates', 'import_cashiers',
+  ];
+  // Служебное — только admin (сервер тоже режет)
   const ADMIN_HTML = [
-    '/dashboard/import.html',
-    '/dashboard/import-atms.html',
-    '/dashboard/import-branches.html',
-    '/dashboard/import-cashiers.html',
-    '/dashboard/import-vash.html',
-    '/dashboard/import-cash-equipment.html',
-    '/dashboard/import-branch-balances.html',
-    '/dashboard/import-sqb-rates.html',
     '/dashboard/data-console.html',
     '/dashboard/atm-monitor.html',
   ];
@@ -31,6 +35,10 @@
       if (list.includes(path)) return key;
     }
     return null;
+  }
+
+  function hasAnyImport(allowed) {
+    return IMPORT_KEYS.some((k) => allowed.has(k));
   }
 
   function applyHomeCards(me) {
@@ -67,6 +75,10 @@
       if (FREE_PATHS.has(path)) return;
       if (ADMIN_HTML.some((p) => path === p || path.startsWith(p))) {
         a.style.display = 'none';
+        return;
+      }
+      if (path === '/dashboard/import.html') {
+        if (!hasAnyImport(allowed)) a.style.display = 'none';
         return;
       }
       const key = pageKeyForPath(path);

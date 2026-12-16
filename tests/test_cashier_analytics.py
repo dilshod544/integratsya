@@ -12,7 +12,10 @@ from api.core.cashier.analytics import (
     cashier_role,
     infer_absent_roles,
     is_uncovered_absence,
+    pick_branch_staff_count,
     refresh_status_labels,
+    staff_slots_by_branch,
+    total_staff_slots,
     _enrich,
 )
 from api.core.cashier.parsers import _classify_op_group
@@ -219,18 +222,44 @@ def test_temp_covers_the_seat_below_and_label_follows_pairing():
     assert b["hr_status_label"] == "🟡 Временный (замещает DEKRET C)"
 
 
+def test_pick_branch_staff_once_not_summed():
+    # Excel repeats 12 on every Bunyodkor row — never 12 * N
+    assert pick_branch_staff_count([12, 12, 12, 12, 12, 12, 12, 12]) == 12
+    assert pick_branch_staff_count([12, 12, 0, 12]) == 12
+    assert pick_branch_staff_count([6, 6, 12, 6]) == 6  # majority
+    assert pick_branch_staff_count([6, 12]) == 12  # tie → larger
+
+
+def test_total_staff_slots_unique_per_branch():
+    rows = [
+        {"branch_name": "Бунёдкор БХМ", "staff_count": 12},
+        {"branch_name": "Бунёдкор БХМ", "staff_count": 12},
+        {"branch_name": "Бунёдкор БХМ", "staff_count": 12},
+        {"branch_name": "Хонобод БХМ", "staff_count": 6},
+        {"branch_name": "Хонобод БХМ", "staff_count": 6},
+        {"branch_name": "Барҳаёт БХМ", "staff_count": 1},
+    ]
+    by = staff_slots_by_branch(rows)
+    assert by["Бунёдкор БХМ"] == 12
+    assert by["Хонобод БХМ"] == 6
+    assert by["Барҳаёт БХМ"] == 1
+    assert total_staff_slots(rows) == 19  # 12+6+1, not 12*3+6*2+1
+
+
 def test_bxm_stats_sorted_desc_with_share():
     rows = [
-        {"branch_name": "Yunusobod BXM", "operations_count": 100, "bek_count": 40, "front_count": 60},
-        {"branch_name": "Yunusobod BXM", "operations_count": 50, "bek_count": 20, "front_count": 30},
-        {"branch_name": "Chilonzor BXM", "operations_count": 200, "bek_count": 80, "front_count": 120},
-        {"branch_name": "", "operations_count": 10, "bek_count": 0, "front_count": 10},
+        {"branch_name": "Yunusobod BXM", "operations_count": 100, "bek_count": 40, "front_count": 60, "staff_count": 10},
+        {"branch_name": "Yunusobod BXM", "operations_count": 50, "bek_count": 20, "front_count": 30, "staff_count": 10},
+        {"branch_name": "Chilonzor BXM", "operations_count": 200, "bek_count": 80, "front_count": 120, "staff_count": 8},
+        {"branch_name": "", "operations_count": 10, "bek_count": 0, "front_count": 10, "staff_count": 0},
     ]
     stats = _bxm_stats(rows)
     assert [s["branch_name"] for s in stats] == ["Chilonzor BXM", "Yunusobod BXM", "Не указан"]
     assert stats[0]["operations"] == 200 and stats[0]["cashiers"] == 1
+    assert stats[0]["staff_count"] == 8
     assert stats[0]["bek_operations"] == 80 and stats[0]["front_operations"] == 120
     assert stats[1]["operations"] == 150 and stats[1]["cashiers"] == 2 and stats[1]["avg_per_cashier"] == 75
+    assert stats[1]["staff_count"] == 10  # once, not 20
     assert stats[0]["pct"] == 55.6  # 200/360
 
 

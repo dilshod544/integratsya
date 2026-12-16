@@ -40,6 +40,8 @@ def create_cashier_tables(conn) -> None:
             load_percent          DOUBLE PRECISION NOT NULL DEFAULT 0,
             load_difference       DOUBLE PRECISION NOT NULL DEFAULT 0,
             branch_name           TEXT,
+            branch_code           TEXT,
+            staff_count           INTEGER NOT NULL DEFAULT 0,
             raw_note              TEXT,
             hr_status_code        TEXT,
             hr_status_label       TEXT,
@@ -55,6 +57,11 @@ def create_cashier_tables(conn) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cashier_reports_import   ON cashier_reports(import_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cashier_reports_status   ON cashier_reports(hr_status_code)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cashier_reports_position ON cashier_reports(position)")
+    # Existing DBs created before staff_count / branch_code
+    conn.execute("ALTER TABLE cashier_reports ADD COLUMN IF NOT EXISTS branch_code TEXT")
+    conn.execute(
+        "ALTER TABLE cashier_reports ADD COLUMN IF NOT EXISTS staff_count INTEGER NOT NULL DEFAULT 0"
+    )
 
 
 def _import_public(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -117,11 +124,11 @@ def save_cashier_import(filename: str, parsed: Dict[str, Any], period: str) -> D
                     days_worked, std_days,
                     operations_count, operations_minutes, bek_count, bek_minutes,
                     front_count, front_minutes, load_percent, load_difference,
-                    branch_name, raw_note,
+                    branch_name, branch_code, staff_count, raw_note,
                     hr_status_code, hr_status_label, replacing_full_name, replaced_by_full_name,
                     has_replacement, metrics_json,
                     discipline_type, discipline_date_order, discipline_reason
-                ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ''', [(
                 iid,
                 r.get('tab_number'),
@@ -139,6 +146,8 @@ def save_cashier_import(filename: str, parsed: Dict[str, Any], period: str) -> D
                 r.get('load_percent', 0) or 0,
                 r.get('load_difference', 0) or 0,
                 r.get('branch_name', ''),
+                r.get('branch_code') or None,
+                int(r.get('staff_count') or 0),
                 r.get('raw_note', ''),
                 r.get('hr_status_code', 'active'),
                 r.get('hr_status_label', '🟢 Работает'),

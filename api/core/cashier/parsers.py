@@ -178,6 +178,12 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
             fixed.setdefault('bcode', idx)
         elif any(k in nh for k in ('бхмноми', 'bhm', 'филиалноми', 'наименованиефилиал', 'bhmnomi')):
             fixed.setdefault('bname', idx)
+        elif any(k in nh for k in (
+            'штатларисони', 'штатларсони', 'shtatlarsoni', 'shtatlasoni',
+            'штатсони', 'shtatsoni', 'штатлари', 'shtatlari',
+        )):
+            # «Штатлари сони» — approved headcount for the branch (same on every row)
+            fixed.setdefault('staff', idx)
         elif any(k in nh for k in ('интизомий', 'jazoturi', 'jazatur', 'жазотури', 'jazoning', 'intizomiy', 'жазо', 'jazo', 'тур')):
             fixed.setdefault('disc_type', idx)
         elif any(k in nh for k in ('сана', 'sana', 'буйрук', 'buyruq', 'приказ', 'дата')):
@@ -206,7 +212,7 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
     # unread, so a changed layout is rejected instead of silently mixing columns.
     if 0 not in fixed.values():
         fixed.setdefault('num', 0)
-    for key in ('num', 'tab', 'pos', 'fio', 'note', 'bcode', 'bname', 'disc_type',
+    for key in ('num', 'tab', 'pos', 'fio', 'note', 'bcode', 'bname', 'staff', 'disc_type',
                 'disc_date_order', 'disc_reason', 'load', 'std_days', 'days'):
         fixed.setdefault(key, None)
 
@@ -318,6 +324,8 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
         note = sval(get(fx['note'])) if fx.get('note') is not None else ''
         bcode = sval(get(fx['bcode'])) if fx.get('bcode') is not None else ''
         bname = sval(get(fx['bname'])) if fx.get('bname') is not None else ''
+        staff_raw = num(get(fx['staff'])) if fx.get('staff') is not None else 0.0
+        staff_count = int(round(staff_raw)) if staff_raw > 0 else 0
 
         n_name = norm(name).replace(' ', '')
         n_tab = norm(tab_num).replace(' ', '')
@@ -398,6 +406,8 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
             'days_worked': days_worked,
             'std_days': std_days,
             'branch_name': branch_str,
+            'branch_code': bcode or None,
+            'staff_count': staff_count,
             'raw_note': note,
             'hr_status_code': hr['status_code'],
             'hr_status_label': hr['status_label'],

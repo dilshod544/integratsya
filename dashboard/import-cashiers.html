@@ -300,11 +300,31 @@
       border: 1px solid var(--border);
       border-radius: 14px;
       background: #f8fafc;
+      flex-wrap: wrap;
     }
-    .period-row label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+    .period-row label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; flex: 1; min-width: 200px; }
     .period-row label span { font-size: 12px; color: var(--text-muted); }
-    .period-row input {
+    .period-pickers {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .period-pickers .period-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .period-pickers .period-field small {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .period-pickers select {
       height: 42px;
+      min-width: 120px;
       padding: 0 12px;
       border: 1px solid #a7f3d0;
       border-radius: 10px;
@@ -312,8 +332,10 @@
       font-weight: 700;
       color: var(--text);
       background: #fff;
+      cursor: pointer;
     }
-    .period-row.invalid input { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+    .period-pickers select#period-year { min-width: 96px; }
+    .period-row.invalid select { border-color: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
 
     .months-card { margin-top: 24px; padding: 24px 28px; }
     .months-title {
@@ -411,13 +433,36 @@
         </div>
       </div>
 
-      <!-- Reporting month (KPI only) -->
+      <!-- Reporting month + year (KPI) -->
       <div class="period-row" id="period-row">
-        <label for="period-input">
-          <b>Отчётный месяц KPI</b>
-          <span>Каждый месяц хранится отдельно. Повторная загрузка того же месяца заменит его.</span>
+        <label>
+          <b>Отчётный период KPI</b>
+          <span>Выберите месяц и год. Повторная загрузка того же периода заменит предыдущую.</span>
         </label>
-        <input type="month" id="period-input" min="2020-01" max="2099-12">
+        <div class="period-pickers">
+          <div class="period-field">
+            <small>Месяц</small>
+            <select id="period-month" aria-label="Отчётный месяц">
+              <option value="">—</option>
+              <option value="01">Январь</option>
+              <option value="02">Февраль</option>
+              <option value="03">Март</option>
+              <option value="04">Апрель</option>
+              <option value="05">Май</option>
+              <option value="06">Июнь</option>
+              <option value="07">Июль</option>
+              <option value="08">Август</option>
+              <option value="09">Сентябрь</option>
+              <option value="10">Октябрь</option>
+              <option value="11">Ноябрь</option>
+              <option value="12">Декабрь</option>
+            </select>
+          </div>
+          <div class="period-field">
+            <small>Год</small>
+            <select id="period-year" aria-label="Отчётный год"></select>
+          </div>
+        </div>
       </div>
 
       <!-- Submit Button -->
@@ -456,6 +501,38 @@
     let selectedFile = null;
     let loadedMonths = [];
 
+    (function initPeriodYears() {
+      const sel = document.getElementById('period-year');
+      const now = new Date().getFullYear();
+      sel.innerHTML = '<option value="">—</option>';
+      for (let y = now + 1; y >= 2020; y--) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = String(y);
+        sel.appendChild(opt);
+      }
+    })();
+
+    function getSelectedPeriod() {
+      const y = document.getElementById('period-year').value;
+      const m = document.getElementById('period-month').value;
+      return (y && m) ? `${y}-${m}` : '';
+    }
+
+    function setSelectedPeriod(period) {
+      const m = String(period || '').match(/^(20\d{2})-(0[1-9]|1[0-2])$/);
+      if (!m) return;
+      const yearSel = document.getElementById('period-year');
+      if (![...yearSel.options].some((o) => o.value === m[1])) {
+        const opt = document.createElement('option');
+        opt.value = m[1];
+        opt.textContent = m[1];
+        yearSel.appendChild(opt);
+      }
+      yearSel.value = m[1];
+      document.getElementById('period-month').value = m[2];
+    }
+
     const dropzone = document.getElementById('dropzone');
     dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('over'); });
     dropzone.addEventListener('dragleave', () => dropzone.classList.remove('over'));
@@ -481,8 +558,8 @@
       try {
         const r = await fetch(`${location.origin}/api/cashiers/imports/detect-period?filename=${encodeURIComponent(selectedFile.name)}`);
         const d = await r.json();
-        if (d.period) document.getElementById('period-input').value = d.period;
-      } catch (e) { /* month stays as chosen by the user */ }
+        if (d.period) setSelectedPeriod(d.period);
+      } catch (e) { /* period stays as chosen by the user */ }
     }
 
     function hideResult() {
@@ -516,12 +593,12 @@
       if (!selectedFile) return;
 
       const periodRow = document.getElementById('period-row');
-      const period = document.getElementById('period-input').value;
+      const period = getSelectedPeriod();
       periodRow.classList.remove('invalid');
 
       if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period)) {
         periodRow.classList.add('invalid');
-        showResult('error', '<b>❌ Выберите отчётный месяц.</b><br>Без месяца отчёт нельзя отделить от других месяцев.');
+        showResult('error', '<b>❌ Выберите месяц и год отчёта.</b><br>Без периода отчёт нельзя отделить от других загрузок.');
         return;
       }
       const existing = loadedMonths.find(m => m.period === period);
