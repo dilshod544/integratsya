@@ -22,6 +22,7 @@ def _app(monkeypatch, auth_disabled: bool):
     monkeypatch.setattr(main, "AUTH_DISABLED", auth_disabled)
     monkeypatch.setattr(main.atm_collector, "start_background", lambda: None)
     monkeypatch.setattr(main.atm_forecast, "start_background", lambda: None)
+    monkeypatch.setattr(main.dwh_sync, "start_background", lambda: None)
     return main.app
 
 

@@ -2673,7 +2673,9 @@
       renderLedgerRows();
     }
     function importOptionLabel(m) {
-      const bits = [m.label];
+      const bits = [];
+      if (m.source === 'dwh') bits.push('DWH');
+      bits.push(m.label);
       if (m.period_label) bits.push(m.period_label);
       else if (m.date_from) bits.push(m.date_from === m.date_to ? m.date_from : `${m.date_from} — ${m.date_to}`);
       if (m.filename) bits.push(m.filename);

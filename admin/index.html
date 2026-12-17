@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <title>Доступ — Cash Management AI</title>
-<link rel="stylesheet" href="/admin/admin.css?v=3" />
+<link rel="stylesheet" href="/admin/admin.css?v=6" />
 </head>
 <body>
 <div class="shell">
@@ -14,7 +14,7 @@
       <div class="mark">CM</div>
       <div>
         <div class="brand-title">Cash Management AI</div>
-        <div class="brand-sub">Админ · пользователи и доступ</div>
+        <div class="brand-sub" id="brand-sub">Админ · пользователи и доступ</div>
       </div>
     </div>
     <div class="topbar-right">
@@ -24,9 +24,14 @@
     </div>
   </header>
 
+  <nav class="admin-tabs" aria-label="Разделы админки">
+    <button type="button" class="admin-tab active" data-view="users">Пользователи</button>
+    <button type="button" class="admin-tab" data-view="dwh">Filial (DWH)</button>
+  </nav>
+
   <div class="msg" id="msg" hidden></div>
 
-  <div class="workspace">
+  <div class="workspace" id="view-users">
     <aside class="users-pane">
       <div class="pane-head">
         <div>
@@ -98,12 +103,86 @@
       </form>
     </section>
   </div>
+
+  <!-- Filial DWH — как модуль данных, без BTech -->
+  <section class="dwh-pane" id="view-dwh" hidden>
+    <section class="dc-card dc-sync-bar">
+      <div class="dc-sync-top">
+        <div>
+          <h2>Filial · DWH</h2>
+          <p class="dc-hint" style="margin:0">Oracle → <code>DWH live</code> · tarix yig‘iladi (eski kunlar saqlanadi) · BTech ga tegmaydi · DWH yo‘q = Excel</p>
+        </div>
+        <div class="dc-sync-actions">
+          <button type="button" id="dwh-test">DWH тест</button>
+          <button type="button" class="primary" id="dwh-sync">Ҳозир sync</button>
+        </div>
+      </div>
+      <div class="dc-kpis">
+        <div class="dc-kpi" id="dwh-kpi-cfg"><div class="v" id="dwh-cfg">—</div><div class="l">Уланиш</div></div>
+        <div class="dc-kpi"><div class="v" id="dwh-rows">—</div><div class="l">Сақланган қатор</div></div>
+        <div class="dc-kpi" id="dwh-kpi-last"><div class="v" id="dwh-last">—</div><div class="l">Охирги sync</div></div>
+        <div class="dc-kpi"><div class="v" id="dwh-saved">—</div><div class="l">Охирги юклаш</div></div>
+      </div>
+      <div class="dc-alert" id="dwh-msg" hidden></div>
+      <p class="dc-meta" id="dwh-meta"></p>
+      <details class="dc-imports">
+        <summary>Охирги importlar</summary>
+        <div class="dc-scroll dc-imports-scroll">
+          <table>
+            <thead><tr><th>ID</th><th>Файл</th><th class="r">Қатор</th><th>Вақт</th></tr></thead>
+            <tbody id="dwh-imports"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <section class="dc-card dc-browser">
+      <div class="dc-browser-head">
+        <div>
+          <h2>База данных</h2>
+          <p class="dc-hint" style="margin:0">Faqat o‘qish · chapdan jadvalni tanlang</p>
+        </div>
+      </div>
+      <div class="dc-db">
+        <aside class="dc-tables-pane">
+          <div class="dc-tables" id="dwh-tables"></div>
+        </aside>
+        <div class="dc-grid-wrap">
+          <div class="dc-row">
+            <b id="dwh-table-title">Выбери таблицу</b>
+            <input type="search" id="dwh-search" placeholder="Поиск по столбцам" disabled>
+          </div>
+          <div class="dc-scroll dc-grid" id="dwh-grid">
+            <div class="dc-empty" id="dwh-empty">
+              <strong>Jadval tanlang</strong>
+              <span>Chapdagi ro‘yxatdan <code>branch_ledger</code> yoki boshqa Filial jadvalini bosing — qatorlar shu yerda chiqadi.</span>
+            </div>
+          </div>
+          <div class="dc-row dc-pager">
+            <button type="button" id="dwh-prev" disabled>Назад</button>
+            <button type="button" id="dwh-next" disabled>Вперёд</button>
+            <span class="dc-hint" id="dwh-page-info" style="margin:0"></span>
+            <div class="dc-spacer"></div>
+            <select id="dwh-limit" aria-label="Строк">
+              <option>50</option><option>100</option><option>200</option>
+            </select>
+          </div>
+          <p class="dc-hint" id="dwh-hidden-note" style="margin:8px 0 0"></p>
+        </div>
+      </div>
+    </section>
+  </section>
 </div>
+
+<dialog id="dwh-row-dialog">
+  <div class="dc-row" style="margin:0"><b id="dwh-row-title"></b><div class="dc-spacer"></div><button type="button" id="dwh-row-close">Закрыть</button></div>
+  <pre id="dwh-row-body"></pre>
+</dialog>
 
 <div class="overlay" id="overlay" hidden>
   <div class="modal" id="modal"></div>
 </div>
 
-<script src="/admin/js/admin.js?v=3"></script>
+<script src="/admin/js/admin.js?v=6"></script>
 </body>
 </html>

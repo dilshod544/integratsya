@@ -367,7 +367,7 @@
       document.getElementById('ledger-days').textContent = d.days ?? 0;
       document.getElementById('ledger-branches').textContent = d.branches ?? 0;
       document.getElementById('ledger-errors').textContent = d.validation_errors_count ?? 0;
-    }, '/api/branch-ledger/imports');
+    }, '/api/branch-ledger/imports?all=1');
   wireImport('vops', '/api/vash/operations/import', '/api/vash/operations/clear', '/api/vash/operations/analytics',
     (d) => d.operations ? `${d.operations} операций, пунктов ${d.point_count}.` : 'операций ВАШ нет.',
     (d) => {

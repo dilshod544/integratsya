@@ -6,11 +6,25 @@ let ROLES = [];
 let USERS = [];
 let selectedId = null; // null = create mode when form open
 let editingId = null;  // number | 'new' | null
+let adminView = 'users';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
+}
+
+function num(n) {
+  return Number(n || 0).toLocaleString('ru-RU');
+}
+
+function dt(v) {
+  if (!v) return '—';
+  return new Date(v).toLocaleString('ru-RU', {
+    timeZone: 'Asia/Tashkent',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
 }
 
 function showMsg(text, kind) {
@@ -352,6 +366,245 @@ document.getElementById('editor-form').onsubmit = async (e) => {
     }
   } catch (err) {
     showMsg(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+const FILIAL_TABLES = /^(branch_ledger|dwh_sync_log|branch_balances|branch_balance_history|branch_cash_limits)$/;
+const dwhDb = { schema: null, table: null, offset: 0, sort: null, direction: 'desc', q: '', rows: [] };
+let dwhSearchTimer = null;
+
+function setAdminView(view) {
+  adminView = view;
+  document.querySelectorAll('.admin-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.view === view);
+  });
+  document.getElementById('view-users').hidden = view !== 'users';
+  document.getElementById('view-dwh').hidden = view !== 'dwh';
+  document.getElementById('brand-sub').textContent =
+    view === 'dwh' ? 'Админ · Filial DWH (как модуль данных)' : 'Админ · пользователи и доступ';
+  if (view === 'dwh') {
+    loadDwhStatus();
+    loadDwhTables();
+  }
+}
+
+document.querySelector('.admin-tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.admin-tab');
+  if (tab) setAdminView(tab.dataset.view);
+});
+
+function sizeBytes(b) {
+  return b >= 1048576 ? (b / 1048576).toFixed(1) + ' МБ' : Math.ceil((b || 0) / 1024) + ' КБ';
+}
+
+async function loadDwhTables() {
+  const tables = await api('/api/data-console/tables');
+  const filial = tables.filter((t) => t.schema === 'public' && FILIAL_TABLES.test(t.name));
+  let html = '<div class="dc-schema">Filial</div>';
+  if (!filial.length) {
+    html += '<p class="dc-hint">Filial jadvallari yo‘q</p>';
+  } else {
+    html += filial.map((t) => {
+      const active = dwhDb.table === t.name ? ' active' : '';
+      return `<button type="button" class="dc-table-btn${active}" data-schema="${esc(t.schema)}" data-table="${esc(t.name)}" title="${esc(t.name)}, ${sizeBytes(t.bytes)}"><span>${esc(t.name)}</span><span class="n">≈${num(t.rows_estimate)}</span></button>`;
+    }).join('');
+  }
+  document.getElementById('dwh-tables').innerHTML = html;
+}
+
+async function loadDwhRows() {
+  if (!dwhDb.table) return;
+  const limit = Number(document.getElementById('dwh-limit').value);
+  const params = new URLSearchParams({ limit, offset: dwhDb.offset, direction: dwhDb.direction });
+  if (dwhDb.sort) params.set('sort', dwhDb.sort);
+  if (dwhDb.q) params.set('q', dwhDb.q);
+  const data = await api(`/api/data-console/tables/${encodeURIComponent(dwhDb.schema)}/${encodeURIComponent(dwhDb.table)}?${params}`);
+  dwhDb.rows = data.rows;
+  document.getElementById('dwh-table-title').textContent = `${dwhDb.table} · строк: ${num(data.total)}`;
+  const head = data.columns.map((c) => {
+    const arrow = dwhDb.sort === c.name ? (dwhDb.direction === 'asc' ? ' ↑' : ' ↓') : '';
+    return `<th class="sortable" data-col="${esc(c.name)}">${esc(c.name)}${arrow}<span class="type">${esc(c.type)}</span></th>`;
+  }).join('');
+  const body = data.rows.map((r, i) => '<tr class="click" data-i="' + i + '">' + data.columns.map((c) => {
+    const v = r[c.name];
+    if (v === null || v === undefined) return '<td class="null">null</td>';
+    const text = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    return `<td title="${esc(text.slice(0, 300))}">${esc(text.slice(0, 200))}</td>`;
+  }).join('') + '</tr>').join('');
+  document.getElementById('dwh-grid').innerHTML =
+    `<table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${data.columns.length}" class="null">Нет строк</td></tr>`}</tbody></table>`;
+  document.getElementById('dwh-prev').disabled = dwhDb.offset === 0;
+  document.getElementById('dwh-next').disabled = dwhDb.offset + limit >= data.total;
+  document.getElementById('dwh-page-info').textContent = data.total
+    ? `${num(dwhDb.offset + 1)}–${num(Math.min(dwhDb.offset + limit, data.total))} из ${num(data.total)}`
+    : '';
+  document.getElementById('dwh-hidden-note').textContent = data.hidden_columns.length
+    ? 'Скрыто: ' + data.hidden_columns.join(', ')
+    : '';
+  document.getElementById('dwh-search').disabled = false;
+}
+
+document.getElementById('dwh-tables').addEventListener('click', async (e) => {
+  const b = e.target.closest('.dc-table-btn');
+  if (!b) return;
+  try {
+    document.querySelectorAll('#dwh-tables .dc-table-btn.active').forEach((x) => x.classList.remove('active'));
+    b.classList.add('active');
+    Object.assign(dwhDb, {
+      schema: b.dataset.schema, table: b.dataset.table,
+      offset: 0, sort: null, direction: 'desc', q: '',
+    });
+    document.getElementById('dwh-search').value = '';
+    await loadDwhRows();
+  } catch (err) {
+    showMsg(err.message, 'error');
+  }
+});
+
+document.getElementById('dwh-grid').addEventListener('click', async (e) => {
+  const th = e.target.closest('th.sortable');
+  if (th) {
+    try {
+      if (dwhDb.sort === th.dataset.col) dwhDb.direction = dwhDb.direction === 'asc' ? 'desc' : 'asc';
+      else { dwhDb.sort = th.dataset.col; dwhDb.direction = 'desc'; }
+      dwhDb.offset = 0;
+      await loadDwhRows();
+    } catch (err) {
+      showMsg(err.message, 'error');
+    }
+    return;
+  }
+  const tr = e.target.closest('tr[data-i]');
+  if (tr) {
+    document.getElementById('dwh-row-title').textContent = `${dwhDb.schema}.${dwhDb.table}`;
+    document.getElementById('dwh-row-body').textContent = JSON.stringify(dwhDb.rows[Number(tr.dataset.i)], null, 2);
+    document.getElementById('dwh-row-dialog').showModal();
+  }
+});
+
+document.getElementById('dwh-row-close').onclick = () => document.getElementById('dwh-row-dialog').close();
+document.getElementById('dwh-prev').onclick = async () => {
+  try {
+    dwhDb.offset = Math.max(0, dwhDb.offset - Number(document.getElementById('dwh-limit').value));
+    await loadDwhRows();
+  } catch (err) { showMsg(err.message, 'error'); }
+};
+document.getElementById('dwh-next').onclick = async () => {
+  try {
+    dwhDb.offset += Number(document.getElementById('dwh-limit').value);
+    await loadDwhRows();
+  } catch (err) { showMsg(err.message, 'error'); }
+};
+document.getElementById('dwh-limit').onchange = async () => {
+  try {
+    dwhDb.offset = 0;
+    await loadDwhRows();
+  } catch (err) { showMsg(err.message, 'error'); }
+};
+document.getElementById('dwh-search').oninput = () => {
+  clearTimeout(dwhSearchTimer);
+  dwhSearchTimer = setTimeout(async () => {
+    try {
+      dwhDb.q = document.getElementById('dwh-search').value.trim();
+      dwhDb.offset = 0;
+      await loadDwhRows();
+    } catch (err) { showMsg(err.message, 'error'); }
+  }, 350);
+};
+
+function setDwhAlert(text, kind) {
+  const msg = document.getElementById('dwh-msg');
+  if (!text) {
+    msg.hidden = true;
+    msg.textContent = '';
+    msg.className = 'dc-alert';
+    return;
+  }
+  msg.hidden = false;
+  msg.className = 'dc-alert' + (kind ? ' ' + kind : '');
+  msg.textContent = text;
+}
+
+async function loadDwhStatus() {
+  const msg = document.getElementById('dwh-msg');
+  try {
+    const s = await api('/api/dwh/status');
+    const ls = s.last_sync || {};
+    const st = s.storage || {};
+    document.getElementById('dwh-cfg').textContent = !s.configured ? 'Yo‘q' : (s.enabled ? 'OK' : 'Off');
+    document.getElementById('dwh-kpi-cfg').className = 'dc-kpi' + (!s.configured ? ' bad' : s.enabled ? ' good' : ' warn');
+    document.getElementById('dwh-rows').textContent = st.rows == null ? '—' : num(st.rows);
+    document.getElementById('dwh-last').textContent = ls.at ? dt(ls.at) : '—';
+    document.getElementById('dwh-saved').textContent = ls.saved == null ? '—' : num(ls.saved);
+    // Faqat oxirgi sync muvaffaqiyatsiz bo‘lsa qizil — sana o‘zi qizil emas
+    document.getElementById('dwh-kpi-last').className = 'dc-kpi' + (ls.ok === false ? ' warn' : ls.ok === true ? ' good' : '');
+    document.getElementById('dwh-meta').textContent = [
+      s.host ? `${s.host}:${s.port || 1522}` : null,
+      s.service ? `service ${s.service}` : null,
+      s.view || null,
+      s.sync_hours != null ? `avto har ${s.sync_hours} soat` : null,
+    ].filter(Boolean).join(' · ');
+
+    const imports = st.recent_imports || [];
+    document.getElementById('dwh-imports').innerHTML = imports.length
+      ? imports.map((r) => `
+          <tr>
+            <td>${esc(r.id)}</td>
+            <td title="${esc(r.filename || '')}">${esc(r.filename || '—')}</td>
+            <td class="r">${num(r.rows_count || r.saved || 0)}</td>
+            <td>${dt(r.imported_at || r.created_at)}</td>
+          </tr>`).join('')
+      : '<tr><td colspan="4" class="null">Hali import yo‘q</td></tr>';
+
+    if (!msg.dataset.sticky) {
+      if (ls.error && ls.ok === false) setDwhAlert(ls.error, 'err');
+      else setDwhAlert('');
+    }
+  } catch (err) {
+    setDwhAlert(err.message || 'DWH status xato', 'err');
+  }
+}
+
+document.getElementById('dwh-test').onclick = async () => {
+  const msg = document.getElementById('dwh-msg');
+  delete msg.dataset.sticky;
+  setDwhAlert('Tekshirilmoqda…');
+  try {
+    const r = await api('/api/dwh/test', { method: 'POST', body: '{}' });
+    msg.dataset.sticky = '1';
+    setDwhAlert(
+      r.ok ? `Ulandi · ${r.host || ''}:${r.port || ''} / ${r.service || ''}` : (r.error || 'Ulanmadi'),
+      r.ok ? 'ok' : 'err',
+    );
+  } catch (err) {
+    msg.dataset.sticky = '1';
+    setDwhAlert(err.message || 'Test xato', 'err');
+  }
+};
+
+document.getElementById('dwh-sync').onclick = async () => {
+  const msg = document.getElementById('dwh-msg');
+  const btn = document.getElementById('dwh-sync');
+  delete msg.dataset.sticky;
+  setDwhAlert('Sync… faqat branch_ledger');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/dwh/sync', { method: 'POST', body: '{}' });
+    msg.dataset.sticky = '1';
+    setDwhAlert(
+      r.ok
+        ? `Saqlandi: ${num(r.saved || 0)} qator · import #${r.import_id || '—'}`
+        : (r.error || 'Sync xato'),
+      r.ok ? 'ok' : 'err',
+    );
+    await loadDwhStatus();
+    await loadDwhTables();
+    if (dwhDb.table) await loadDwhRows();
+  } catch (err) {
+    msg.dataset.sticky = '1';
+    setDwhAlert(err.message || 'Sync xato', 'err');
   } finally {
     btn.disabled = false;
   }

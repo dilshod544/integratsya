@@ -305,11 +305,15 @@ def _save_batch(kind: str, table: str, columns: Tuple[str, ...], records: List[D
     return imp
 
 
+LEDGER_COLUMNS = ("oper_day", "coa_code", "code", "code_currency", "acc_id", "branch_id", "saldo_out")
+DWH_LIVE_FILENAME = "DWH live"
+
+
 def replace_branch_ledger(records: List[Dict[str, Any]], filename: Optional[str] = None) -> Dict[str, Any]:
     """Yangi fayl alohida raqamlangan yuklash bo'lib qoladi. Eski sanalar qo'shilmaydi."""
     imp = _save_batch(
         KIND_LEDGER, "branch_ledger",
-        ("oper_day", "coa_code", "code", "code_currency", "acc_id", "branch_id", "saldo_out"),
+        LEDGER_COLUMNS,
         records, filename, "oper_day",
     )
     return {
@@ -319,6 +323,151 @@ def replace_branch_ledger(records: List[Dict[str, Any]], filename: Optional[str]
         "import_id": imp["id"],
         "seq": imp["seq"],
         "label": imp["label"],
+    }
+
+
+def merge_dwh_branch_ledger(records: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """DWH sync: bitta «DWH live» importga yozadi.
+
+    Kelgan kunlar yangilanadi; oralikdan tashqari eski kunlar SAQLANADI.
+    Shuning uchun 1 yil tortib, keyin yana sync qilsangiz tarix o‘sadi (2 yilgacha).
+    """
+    ensure_schema()
+    if not records:
+        return {
+            "saved": 0, "days": 0, "branches": 0,
+            "import_id": None, "seq": None, "label": None, "merged": True,
+        }
+    date_from, date_to = _span(records, "oper_day")
+    with connect() as conn:
+        live = conn.execute(
+            """
+            SELECT id, seq, filename, imported_at, rows_count, date_from, date_to
+              FROM dataset_imports
+             WHERE kind = %s AND filename = %s
+             ORDER BY id ASC LIMIT 1
+            """,
+            (KIND_LEDGER, DWH_LIVE_FILENAME),
+        ).fetchone()
+        if live is None:
+            # Eski «DWH auto …» bo‘lsa — shu yerga birlashtiramiz
+            old = conn.execute(
+                """
+                SELECT id FROM dataset_imports
+                 WHERE kind = %s AND upper(coalesce(filename, '')) LIKE 'DWH%%'
+                 ORDER BY seq ASC LIMIT 1
+                """,
+                (KIND_LEDGER,),
+            ).fetchone()
+            if old:
+                conn.execute(
+                    "UPDATE dataset_imports SET filename = %s WHERE id = %s",
+                    (DWH_LIVE_FILENAME, old["id"]),
+                )
+                live = conn.execute(
+                    """
+                    SELECT id, seq, filename, imported_at, rows_count, date_from, date_to
+                      FROM dataset_imports WHERE id = %s
+                    """,
+                    (old["id"],),
+                ).fetchone()
+            else:
+                live = start_import(
+                    conn, KIND_LEDGER, DWH_LIVE_FILENAME, 0, date_from, date_to,
+                )
+
+        live_id = int(live["id"])
+        # Boshqa DWH importlardagi (faqat live da yo‘q kunlar) → live
+        other_ids = [
+            int(r["id"])
+            for r in conn.execute(
+                """
+                SELECT id FROM dataset_imports
+                 WHERE kind = %s AND id <> %s
+                   AND upper(coalesce(filename, '')) LIKE 'DWH%%'
+                """,
+                (KIND_LEDGER, live_id),
+            ).fetchall()
+        ]
+        if other_ids:
+            conn.execute(
+                """
+                UPDATE branch_ledger AS b
+                   SET import_id = %s
+                 WHERE b.import_id = ANY(%s)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM branch_ledger AS l
+                      WHERE l.import_id = %s AND l.oper_day = b.oper_day
+                   )
+                """,
+                (live_id, other_ids, live_id),
+            )
+            conn.execute(
+                "DELETE FROM branch_ledger WHERE import_id = ANY(%s)",
+                (other_ids,),
+            )
+            conn.execute(
+                "DELETE FROM dataset_imports WHERE id = ANY(%s)",
+                (other_ids,),
+            )
+
+        # Sync oraligidagi kunlarni yangilash (eski oralik tashqarisi saqlanadi)
+        conn.execute(
+            """
+            DELETE FROM branch_ledger
+             WHERE import_id = %s AND oper_day >= %s AND oper_day <= %s
+            """,
+            (live_id, date_from, date_to),
+        )
+        with conn.cursor() as cur:
+            cur.executemany(
+                f"INSERT INTO branch_ledger ({', '.join(LEDGER_COLUMNS)}, import_id) "
+                f"VALUES ({', '.join(['%s'] * (len(LEDGER_COLUMNS) + 1))})",
+                [tuple(r.get(c) for c in LEDGER_COLUMNS) + (live_id,) for r in records],
+            )
+
+        meta = conn.execute(
+            """
+            SELECT COUNT(*) AS n, MIN(oper_day) AS d0, MAX(oper_day) AS d1
+              FROM branch_ledger WHERE import_id = %s
+            """,
+            (live_id,),
+        ).fetchone()
+        conn.execute(
+            """
+            UPDATE dataset_imports
+               SET rows_count = %s, date_from = %s, date_to = %s,
+                   filename = %s, imported_at = now()
+             WHERE id = %s
+            """,
+            (
+                int(meta["n"] or 0),
+                meta["d0"],
+                meta["d1"],
+                DWH_LIVE_FILENAME,
+                live_id,
+            ),
+        )
+        seq = int(live["seq"]) if live.get("seq") is not None else int(
+            conn.execute("SELECT seq FROM dataset_imports WHERE id = %s", (live_id,)).fetchone()["seq"]
+        )
+
+    def _iso(v: Any) -> Optional[str]:
+        if v is None:
+            return None
+        return v.isoformat() if hasattr(v, "isoformat") else str(v)[:10]
+
+    return {
+        "saved": len(records),
+        "days": len({r["oper_day"] for r in records}),
+        "branches": len({r["branch_id"] for r in records}),
+        "import_id": live_id,
+        "seq": seq,
+        "label": f"{seq}-й импорт",
+        "merged": True,
+        "total_rows": int(meta["n"] or 0),
+        "date_from": _iso(meta["d0"]),
+        "date_to": _iso(meta["d1"]),
     }
 
 
@@ -339,8 +488,57 @@ def replace_vash_operations(records: List[Dict[str, Any]], filename: Optional[st
     }
 
 
-def list_branch_ledger_imports() -> List[Dict[str, Any]]:
-    return list_dataset_imports(KIND_LEDGER)
+def is_dwh_ledger_filename(filename: Optional[str]) -> bool:
+    """DWH sync fayllari: «DWH auto YYYY-MM-DD»."""
+    return bool(filename and str(filename).strip().upper().startswith("DWH"))
+
+
+def _annotate_ledger_import(imp: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(imp)
+    out["source"] = "dwh" if is_dwh_ledger_filename(imp.get("filename")) else "excel"
+    return out
+
+
+def ledger_active_source(imports: Optional[List[Dict[str, Any]]] = None) -> str:
+    """Analitika manbasi: DWH da ma'lumot bo'lsa — dwh, aks holda excel, yo'q — none.
+
+    DWH ulanmasa / sync bo'lmasa Excel importlar saqlanadi va ko'rsatiladi.
+    """
+    items = imports if imports is not None else [
+        _annotate_ledger_import(i) for i in list_dataset_imports(KIND_LEDGER)
+    ]
+    dwh = [i for i in items if i.get("source") == "dwh" and int(i.get("rows_count") or 0) > 0]
+    if dwh:
+        return "dwh"
+    excel = [i for i in items if i.get("source") == "excel"]
+    if excel:
+        return "excel"
+    return "none"
+
+
+def list_branch_ledger_imports(*, include_inactive: bool = False) -> List[Dict[str, Any]]:
+    """Odatiy: faqat aktiv manba (DWH yoki Excel). include_inactive=True — hammasi."""
+    items = [_annotate_ledger_import(i) for i in list_dataset_imports(KIND_LEDGER)]
+    if include_inactive:
+        return items
+    source = ledger_active_source(items)
+    if source == "none":
+        return []
+    return [i for i in items if i.get("source") == source]
+
+
+def resolve_ledger_import(import_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """import_id berilmasa — DWH live (bor bo'lsa), aks holda oxirgi Excel."""
+    if import_id is not None:
+        found = resolve_import(KIND_LEDGER, import_id)
+        return _annotate_ledger_import(found) if found else None
+    active = list_branch_ledger_imports(include_inactive=False)
+    if not active:
+        return None
+    live = next((i for i in active if i.get("filename") == DWH_LIVE_FILENAME), None)
+    if live:
+        return live
+    return active[-1]
 
 
 def list_vash_operation_imports() -> List[Dict[str, Any]]:
@@ -471,7 +669,28 @@ def _periods_payload(kind: str, import_id: Optional[int], table: str, date_col: 
 
 
 def ledger_import_periods(import_id: Optional[int] = None) -> Dict[str, Any]:
-    return _periods_payload(KIND_LEDGER, import_id, "branch_ledger", "oper_day")
+    """DWH aktiv bo'lsa uning davrlari; DWH yo'q / bo'sh bo'lsa Excel."""
+    current = resolve_ledger_import(import_id)
+    if import_id is not None and current is None:
+        raise LookupError("Импорт не найден")
+    if current is None:
+        return {"import": None, "days": [], "months": [], "source": ledger_active_source()}
+    with connect() as conn:
+        days = _distinct_dates(conn, "branch_ledger", "oper_day", current["id"])
+    months_map: Dict[str, List[str]] = {}
+    for d in days:
+        key = d.strftime("%Y-%m")
+        months_map.setdefault(key, []).append(d.isoformat())
+    months = [
+        {"key": key, "label": month_label_from_key(key), "days": months_map[key], "day_count": len(months_map[key])}
+        for key in sorted(months_map)
+    ]
+    return {
+        "import": current,
+        "days": [d.isoformat() for d in days],
+        "months": months,
+        "source": current.get("source") or ledger_active_source(),
+    }
 
 
 def vash_import_periods(import_id: Optional[int] = None) -> Dict[str, Any]:
@@ -517,8 +736,11 @@ def branch_ledger_analytics(
     oper_day: Optional[str] = None,
     month: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Tanlangan yuklash: butun fayl, bitta oy (oxirgi kun) yoki aniq kun."""
-    current = resolve_import(KIND_LEDGER, import_id)
+    """Tanlangan yuklash: butun fayl, bitta oy (oxirgi kun) yoki aniq kun.
+
+    Default: DWH (agar bor), aks holda Excel import.
+    """
+    current = resolve_ledger_import(import_id)
     if import_id is not None and current is None:
         raise LookupError("Импорт не найден")
     if current is None:
@@ -620,7 +842,7 @@ def ledger_cash_overview(
     """Qoldiqlar tanlangan hisobot kunidan. Limitlar alohida saqlanadi."""
     from .branch_balance import limits_by_code
 
-    current = resolve_import(KIND_LEDGER, import_id)
+    current = resolve_ledger_import(import_id)
     if import_id is not None and current is None:
         raise LookupError("Импорт не найден")
     empty = {
@@ -737,8 +959,8 @@ def ledger_cash_overview(
 
 
 def latest_ledger_by_branch() -> Dict[str, Dict[str, Any]]:
-    """Oxirgi yuklash ichida har filialning o'z oxirgi sanasi."""
-    current = resolve_import(KIND_LEDGER)
+    """Aktiv manba (DWH yoki Excel) ichida har filialning o'z oxirgi sanasi."""
+    current = resolve_ledger_import()
     if current is None:
         return {}
     with connect() as conn:

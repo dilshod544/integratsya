@@ -84,6 +84,7 @@ import atm_monitor.history as atm_history
 import atm_monitor.scheduler as atm_collector
 from core import ai_assistant, atm_analytics, atm_income, atm_live, auth, economics, savings
 from core import atm_abc, atm_branch_network, atm_encashments
+from core import dwh, dwh_sync
 from core import incassation_plan as inc_plan
 from core.config import (
     AUTH_DISABLED,
@@ -146,6 +147,7 @@ from core.ledger_vash import (
     delete_branch_ledger_import,
     delete_vash_operation_import,
     ledger_import_periods,
+    ledger_active_source,
     list_branch_ledger_imports,
     list_vash_operation_imports,
     parse_branch_ledger_xlsx,
@@ -263,10 +265,12 @@ async def lifespan(app: FastAPI):
     atm_collector.on_after_poll(inc_plan.safe_refresh_plan)
     atm_collector.start_background()   # atm_monitor: опрос BTech в фоне (раз в 15 мин)
     atm_forecast.start_background()    # прогноз снятий: переобучение раз в сутки
+    dwh_sync.start_background()        # Oracle DWH → branch_ledger (filial qoldiqlari)
     yield
     _route_stop.set()
     atm_collector.stop_background()
     atm_forecast.stop_background()
+    dwh_sync.stop_background()
     close_pool()
     atm_monitor_db.close_pool()
     log.info("Сервер остановлен.")
@@ -1156,8 +1160,18 @@ def _save_upload(file: UploadFile, prefix: str) -> tuple[str, str]:
 
 
 @app.get("/api/branch-ledger/imports", summary="Список загрузок отчёта остатков")
-async def get_branch_ledger_imports():
-    return {"imports": list_branch_ledger_imports()}
+async def get_branch_ledger_imports(
+    all: bool = Query(
+        False,
+        description="True — Excel+DWH hammasi (import sahifa). False — faqat aktiv manba (DWH yoki Excel)",
+    ),
+):
+    imports = list_branch_ledger_imports(include_inactive=all)
+    return {
+        "imports": imports,
+        "source": ledger_active_source(),
+        "rule": "DWH bor bo‘lsa analitika DWH; DWH yo‘q/bo‘sh bo‘lsa Excel import",
+    }
 
 
 @app.delete("/api/branch-ledger/imports/{import_id}", summary="Удалить одну загрузку отчёта остатков")
@@ -1233,6 +1247,30 @@ async def import_branch_ledger(file: UploadFile = File(...)):
 @app.post("/api/branch-ledger/clear", summary="Очистить отчёт остатков счетов")
 async def clear_branch_ledger_endpoint():
     return {"ok": True, "deleted": clear_branch_ledger()}
+
+
+@app.get("/api/dwh/status", summary="Oracle DWH sync holati (parolsiz)")
+async def dwh_status(_: Dict[str, Any] = Depends(require_admin)):
+    return dwh_sync.last_status()
+
+
+@app.post("/api/dwh/test", summary="DWH ulanishini tekshirish")
+async def dwh_test_endpoint(_: Dict[str, Any] = Depends(require_admin)):
+    try:
+        return dwh.test_connection()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.post("/api/dwh/sync", summary="DWH dan filial qoldiqlarini hozir tortish")
+async def dwh_sync_now(
+    days: int = Query(None, ge=1, le=90, description="Necha kunlik oper_day (default .env)"),
+    _: Dict[str, Any] = Depends(require_admin),
+):
+    result = dwh_sync.sync_once(days=days)
+    if not result.get("ok"):
+        raise HTTPException(status_code=502, detail=result.get("error") or "DWH sync xato")
+    return result
 
 
 @app.get("/api/vash/operations/imports", summary="Список загрузок операций ВАШ")

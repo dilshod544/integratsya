@@ -184,6 +184,70 @@ def test_vash_n_prefix_matches_zone_coordinates(pg_db, tmp_path):
     assert quiet["ops"] == 0
 
 
+def test_dwh_merge_keeps_older_days(pg_db):
+    """1-yil sync + keyin yangi kunlar → eski kunlar saqlanadi."""
+    from api.core.ledger_vash import merge_dwh_branch_ledger, resolve_ledger_import
+
+    first = merge_dwh_branch_ledger([
+        {"oper_day": date(2025, 1, 10), "coa_code": "10101", "code": "20208000",
+         "code_currency": "000", "acc_id": "A1", "branch_id": "10463", "saldo_out": 100},
+        {"oper_day": date(2025, 6, 1), "coa_code": "10101", "code": "20208000",
+         "code_currency": "000", "acc_id": "A1", "branch_id": "10463", "saldo_out": 200},
+    ])
+    assert first["merged"] is True
+    assert first["total_rows"] == 2
+
+    second = merge_dwh_branch_ledger([
+        {"oper_day": date(2026, 1, 5), "coa_code": "10101", "code": "20208000",
+         "code_currency": "000", "acc_id": "A1", "branch_id": "10463", "saldo_out": 300},
+        {"oper_day": date(2025, 6, 1), "coa_code": "10101", "code": "20208000",
+         "code_currency": "000", "acc_id": "A1", "branch_id": "10463", "saldo_out": 250},
+    ])
+    assert second["import_id"] == first["import_id"]
+    assert second["total_rows"] == 3  # 2025-01-10 + updated 2025-06-01 + 2026-01-05
+    assert second["date_from"] == "2025-01-10"
+    assert second["date_to"] == "2026-01-05"
+    current = resolve_ledger_import()
+    assert current["filename"] == "DWH live"
+    data = branch_ledger_analytics(oper_day="2025-01-10")
+    assert data["total_uzs"] == 100
+    data2 = branch_ledger_analytics(oper_day="2025-06-01")
+    assert data2["total_uzs"] == 250
+
+
+def test_dwh_preferred_over_excel_until_missing(pg_db, tmp_path):
+    """DWH bor → analitika DWH; DWH o‘chirilsa → Excel qoladi."""
+    from api.core.ledger_vash import (
+        delete_branch_ledger_import,
+        ledger_active_source,
+        list_branch_ledger_imports,
+    )
+
+    excel = tmp_path / "excel.xlsx"
+    _xlsx(excel, ["oper_day", "coa_code", "code", "code_currency", "acc_id", "branch_id", "saldo_out"], [
+        [date(2026, 10, 1), "10101", "20208000", "000", "A1", "10463", 100],
+    ])
+    dwh = tmp_path / "dwh.xlsx"
+    _xlsx(dwh, ["oper_day", "coa_code", "code", "code_currency", "acc_id", "branch_id", "saldo_out"], [
+        [date(2026, 10, 2), "10101", "20208000", "000", "A1", "10463", 900],
+    ])
+    excel_imp = replace_branch_ledger(parse_branch_ledger_xlsx(excel)["records"], "excel.xlsx")
+    assert ledger_active_source() == "excel"
+    assert branch_ledger_analytics()["total_uzs"] == 100
+
+    dwh_imp = replace_branch_ledger(parse_branch_ledger_xlsx(dwh)["records"], "DWH auto 2026-10-02")
+    assert ledger_active_source() == "dwh"
+    assert branch_ledger_analytics()["total_uzs"] == 900
+    active = list_branch_ledger_imports()
+    assert all(i["source"] == "dwh" for i in active)
+    assert len(list_branch_ledger_imports(include_inactive=True)) == 2
+
+    assert delete_branch_ledger_import(dwh_imp["import_id"]) is True
+    assert ledger_active_source() == "excel"
+    assert branch_ledger_analytics()["total_uzs"] == 100
+    assert excel_imp["import_id"] == list_branch_ledger_imports()[-1]["id"]
+
+
 def test_numbered_imports_stay_separate(pg_db, tmp_path):
     from api.core.ledger_vash import (
         delete_branch_ledger_import,
