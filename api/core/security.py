@@ -112,10 +112,9 @@ def apply_security_headers(response: Response, path: str = "") -> Response:
         "form-action 'self'",
     )
     if (
-        path.startswith("/api/auth/")
-        or path.startswith("/api/admin/")
-        or path.startswith("/api/data-console/")
-        or path.endswith("/data-console.html")
+        path.startswith("/api/")
+        or path.endswith(".html")
+        or path in {"/", "/dashboard", "/dashboard/", "/admin", "/admin/"}
     ):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
         response.headers["Pragma"] = "no-cache"

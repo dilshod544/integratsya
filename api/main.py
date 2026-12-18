@@ -447,7 +447,14 @@ async def auth_gate(request: Request, call_next):
     файлу (после этого декоратора), поэтому оборачивает auth_gate снаружи —
     request.session уже заполнен из подписанной cookie к моменту, когда этот
     код его читает (Starlette оборачивает в обратном порядке регистрации)."""
-    path = request.url.path
+    raw_path = request.url.path or "/"
+    # Block path traversal attempts immediately
+    if ".." in raw_path or "\\" in raw_path:
+        return sec.apply_security_headers(
+            JSONResponse({"detail": "Недопустимый путь"}, status_code=400), raw_path
+        )
+    path = auth.normalize_path(raw_path)
+    path_low = path.lower()
 
     async def _finish(resp):
         return sec.apply_security_headers(_no_cache(path, resp), path)
@@ -458,12 +465,12 @@ async def auth_gate(request: Request, call_next):
 
     # Логин всегда публичный; change-password — только для уже вошедших
     # (проверяется ниже) или при must_change.
-    if path in {"/api/auth/login", "/api/health", "/dashboard/login.html"} or path.startswith(
+    if path_low in {"/api/auth/login", "/api/health", "/dashboard/login.html"} or path_low.startswith(
         "/dashboard/img/login-atm-hero"
-    ) or path.startswith("/dashboard/img/sqb-mark"):
+    ) or path_low.startswith("/dashboard/img/sqb-mark"):
         return sec.apply_security_headers(await call_next(request), path)
 
-    is_api = path.startswith("/api/")
+    is_api = path_low.startswith("/api/")
     user = _current_user(request)
 
     if not user:
@@ -471,14 +478,16 @@ async def auth_gate(request: Request, call_next):
             return sec.apply_security_headers(
                 JSONResponse({"detail": "Не авторизован"}, status_code=401), path
             )
+        from urllib.parse import quote
+        safe_next = quote(path, safe="/") if path.startswith("/") and not path.startswith("//") else "/dashboard/index.html"
         return sec.apply_security_headers(
-            RedirectResponse(url=f"/dashboard/login.html?next={path}", status_code=303),
+            RedirectResponse(url=f"/dashboard/login.html?next={safe_next}", status_code=303),
             path,
         )
 
     # Одноразовый пароль: только смена пароля / me / logout / login UI
     if user.get("must_change_password"):
-        if path in auth.PASSWORD_CHANGE_ALLOWED or path == "/dashboard/login.html":
+        if path_low in {p.lower() for p in auth.PASSWORD_CHANGE_ALLOWED} or path_low == "/dashboard/login.html":
             return sec.apply_security_headers(await call_next(request), path)
         if is_api:
             return sec.apply_security_headers(
@@ -493,6 +502,10 @@ async def auth_gate(request: Request, call_next):
             path,
         )
 
+    # Auth endpoints for logged-in users (/api/auth/me, /api/auth/logout, /api/auth/change-password)
+    if path_low in {"/api/auth/me", "/api/auth/logout", "/api/auth/change-password"}:
+        return await _finish(await call_next(request))
+
     if auth.is_admin_only_path(path):
         if not user["is_admin"]:
             if is_api:
@@ -505,14 +518,14 @@ async def auth_gate(request: Request, call_next):
             )
         return await _finish(await call_next(request))
 
-    if user["is_admin"] or path in auth.FREE_HTML_PATHS:
+    if user["is_admin"] or path_low in {p.lower() for p in auth.FREE_HTML_PATHS}:
         return await _finish(await call_next(request))
 
     if auth.user_can_access(user, path):
         return await _finish(await call_next(request))
 
-    # Не размечено (js/css) — данные закрыты на /api/*
-    if not auth.resolve_page_keys(path):
+    # Fail-closed: only static assets (js/css/images/fonts) pass without page-keys
+    if auth.is_static_asset_path(path):
         return await _finish(await call_next(request))
 
     if is_api:

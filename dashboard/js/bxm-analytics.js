@@ -203,13 +203,12 @@
     $('d-rank').textContent = idx >= 0 ? `Место №${idx + 1}` : '—';
     $('d-ops').textContent = meta ? nf.format(meta.operations) : '—';
     $('d-share').textContent = meta ? `${(meta.pct || 0).toLocaleString('ru-RU')}% от всей сети` : '—';
-    $('d-cash').textContent = meta ? nf.format(meta.cashiers) : '—';
     if (meta) {
       const staff = meta.staff_count != null ? Number(meta.staff_count) : null;
-      $('d-avg').textContent = staff != null && staff > 0
-        ? `штат: ${nf.format(staff)} · ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`
-        : `ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`;
+      $('d-cash').textContent = staff != null && staff > 0 ? nf.format(staff) : '—';
+      $('d-avg').textContent = `кассиров: ${nf.format(meta.cashiers || 0)} · ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`;
     } else {
+      $('d-cash').textContent = '—';
       $('d-avg').textContent = '—';
     }
     $('d-prod').textContent = meta ? nf.format(meta.avg_per_cashier || 0) : '—';
@@ -224,10 +223,8 @@
     const working = s.working_cashiers ?? '—';
     const total = s.cashiers ?? detailCashiers.length;
     const staff = s.staff_slots != null ? s.staff_slots : (s.staff_count != null ? s.staff_count : null);
-    $('d-cash').textContent = `${nf.format(total)}`;
-    $('d-avg').textContent = staff != null && Number(staff) > 0
-      ? `работают: ${nf.format(working)} · штат: ${nf.format(staff)}`
-      : `работают: ${nf.format(working)}`;
+    $('d-cash').textContent = staff != null && Number(staff) > 0 ? nf.format(staff) : '—';
+    $('d-avg').textContent = `кассиров: ${nf.format(total)} · работают: ${nf.format(working)}`;
 
     const load = s.avg_load_percent;
     $('d-load').textContent = load != null ? `${nf1.format(load)}%` : '—';
@@ -387,8 +384,11 @@
     }
     $('d-cash-body').innerHTML = detailCashiers.length
       ? detailCashiers.map((x, i) => {
+          const rowAttr = x.id != null
+            ? ` data-cashier-id="${encodeURIComponent(x.id)}" style="cursor:pointer" title="Открыть карточку кассира"`
+            : '';
           if (mode === 'back') {
-            return `<tr>
+            return `<tr${rowAttr}>
               <td style="color:#64748b">${i + 1}</td>
               <td style="font-weight:800">${esc(x.full_name || '—')}</td>
               <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
@@ -397,7 +397,7 @@
             </tr>`;
           }
           if (mode === 'front') {
-            return `<tr>
+            return `<tr${rowAttr}>
               <td style="color:#64748b">${i + 1}</td>
               <td style="font-weight:800">${esc(x.full_name || '—')}</td>
               <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
@@ -405,7 +405,7 @@
               <td style="font-weight:750">${(x.load_percent || 0).toLocaleString('ru-RU')}%</td>
             </tr>`;
           }
-          return `<tr>
+          return `<tr${rowAttr}>
             <td style="color:#64748b">${i + 1}</td>
             <td style="font-weight:800">${esc(x.full_name || '—')}</td>
             <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
@@ -417,6 +417,15 @@
         }).join('')
       : `<tr><td colspan="${mode === 'all' ? 7 : 5}" style="text-align:center;padding:28px;color:#94a3b8">Нет кассиров</td></tr>`;
   }
+
+  $('d-cash-body').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-cashier-id]');
+    if (!tr) return;
+    const p = new URLSearchParams({ id: tr.dataset.cashierId });
+    if (selectedImport) p.set('import', selectedImport);
+    if (selectedBranch) p.set('branch', selectedBranch);
+    window.location.href = `/dashboard/cashier-detail.html?${p.toString()}`;
+  });
 
   async function openBranch(branchName) {
     selectedBranch = branchName;

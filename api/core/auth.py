@@ -81,7 +81,7 @@ PAGE_DEFINITIONS: List[Dict[str, Any]] = [
         "kind": "home_card",
         # analytics.html — чтобы открыть вкладку «Касса» без полного ATM-доступа
         "html": ["/dashboard/branch-cash.html", "/dashboard/analytics.html"],
-        "api_prefixes": ["/api/branch-balances", "/api/branch-ledger", "/api/sqb-rates"],
+        "api_prefixes": ["/api/branch-balances", "/api/branch-ledger", "/api/branch-cash", "/api/sqb-rates"],
     },
     {
         "key": "atm_plan",
@@ -126,7 +126,7 @@ PAGE_DEFINITIONS: List[Dict[str, Any]] = [
         "group_label": "Модуль 2 — Кассиры",
         "parent": None,
         "kind": "home_card",
-        "html": ["/dashboard/cashiers.html", "/dashboard/cashier-detail.html"],
+        "html": ["/dashboard/cashiers.html", "/dashboard/cashier-detail.html", "/dashboard/bxm-analytics.html"],
         "api_prefixes": ["/api/cashiers"],
     },
     # ── Импорты (выдаются отдельно в админке, без смены пароля) ──
@@ -266,24 +266,43 @@ PASSWORD_CHANGE_ALLOWED = {
 }
 
 
+def normalize_path(path: str) -> str:
+    """Canonicalize URL path to prevent //, /./, trailing-slash, and case bypasses."""
+    import posixpath
+    if not path:
+        return "/"
+    norm = posixpath.normpath(path)
+    if not norm.startswith("/"):
+        norm = "/" + norm
+    low = norm.lower()
+    if low == "/dashboard":
+        return "/dashboard/index.html"
+    if low == "/admin":
+        return "/admin/index.html"
+    return norm
+
+
 def _api_prefix_matches(path: str, prefix: str) -> bool:
-    if path == prefix or path.rstrip("/") == prefix:
+    p = normalize_path(path).lower()
+    pref = prefix.lower()
+    if p == pref or p.rstrip("/") == pref:
         return True
-    return path.startswith(prefix + "/") or path.startswith(prefix + "?")
+    return p.startswith(pref + "/") or p.startswith(pref + "?")
 
 
 def resolve_page_keys(path: str) -> List[str]:
     """Путь → page-key. Для HTML — все совпадения; для API — только самые длинные
     префиксы (чтобы /api/atms/import требовал import_atms, а не atm_map)."""
+    norm_low = normalize_path(path).lower()
     html_keys: List[str] = []
     api_matches: List[Tuple[int, str]] = []
     for pdef in PAGE_DEFINITIONS:
-        if path in pdef["html"]:
+        if norm_low in {h.lower() for h in pdef["html"]}:
             html_keys.append(pdef["key"])
             continue
         best_len = 0
         for prefix in pdef["api_prefixes"]:
-            if _api_prefix_matches(path, prefix):
+            if _api_prefix_matches(norm_low, prefix):
                 best_len = max(best_len, len(prefix))
         if best_len:
             api_matches.append((best_len, pdef["key"]))
@@ -302,28 +321,42 @@ def resolve_page_key(path: str) -> Optional[str]:
 
 
 def is_admin_only_path(path: str) -> bool:
-    if path.startswith("/admin"):
+    norm_low = normalize_path(path).lower()
+    if norm_low == "/admin" or norm_low.startswith("/admin/"):
         return True
     for pref in ADMIN_ONLY_PREFIXES:
-        if path == pref or path.startswith(pref):
+        pl = pref.lower()
+        if norm_low == pl or norm_low.startswith(pl + "/") or norm_low.startswith(pl):
             return True
     return False
 
 
+def is_static_asset_path(path: str) -> bool:
+    """Only non-HTML static assets (js/css/images/fonts) are allowed without page-keys."""
+    low = normalize_path(path).lower()
+    return low.endswith((
+        ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg",
+        ".ico", ".webp", ".woff", ".woff2", ".ttf", ".map", ".geojson",
+    ))
+
+
 def user_can_access(user: Dict[str, Any], path: str) -> bool:
+    """Сервер — источник истины. Доступ только по самому длинному совпавшему page-key."""
+    norm_low = normalize_path(path).lower()
     if user.get("is_admin"):
         return True
-    if path in FREE_HTML_PATHS:
+    if norm_low in {p.lower() for p in FREE_HTML_PATHS}:
         return True
-    if is_admin_only_path(path):
+    if is_admin_only_path(norm_low):
         return False
     allowed = set(user.get("pages") or [])
     # Хаб импорта доступен при любом import_* праве
-    if path == "/dashboard/import.html":
+    if norm_low == "/dashboard/import.html":
         return bool(allowed.intersection(IMPORT_PAGE_KEYS))
-    keys = resolve_page_keys(path)
+    keys = resolve_page_keys(norm_low)
     if not keys:
-        return True  # статика / неразмеченное — данные закрыты на /api/*
+        # Fail-closed for HTML and API; only static assets pass without a page-key
+        return is_static_asset_path(norm_low)
     return bool(allowed.intersection(keys))
 
 

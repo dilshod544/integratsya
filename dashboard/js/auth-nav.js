@@ -9,7 +9,7 @@
     atm_plan: ['/dashboard/incassation-plan.html', '/dashboard/equipment-replacement.html'],
     atm_calendar: ['/dashboard/incassation.html'],
     treasury: ['/dashboard/branch-cash.html'],
-    hr_cashiers: ['/dashboard/cashiers.html', '/dashboard/cashier-detail.html'],
+    hr_cashiers: ['/dashboard/cashiers.html', '/dashboard/cashier-detail.html', '/dashboard/bxm-analytics.html'],
     import_hub: ['/dashboard/import.html'],
     import_atms: ['/dashboard/import-atms.html'],
     import_branches: ['/dashboard/import-branches.html'],

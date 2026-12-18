@@ -198,15 +198,18 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
             fixed.setdefault('days', idx)
 
     # Positional auto-resolution if discipline columns are between bname and load
+    # Exclude already-recognised columns (e.g. «Штатлари сони» = staff) so headcount
+    # is never mistaken for a disciplinary reprimand.
     bname_idx = fixed.get('bname')
     load_idx = fixed.get('load')
 
     if bname_idx is not None and load_idx is not None and load_idx > bname_idx + 1:
-        between_cols = list(range(bname_idx + 1, load_idx))
+        assigned = {v for v in fixed.values() if v is not None}
+        between_cols = [c for c in range(bname_idx + 1, load_idx) if c not in assigned]
         if len(between_cols) >= 3:
-            fixed['disc_type'] = between_cols[0]
-            fixed['disc_date_order'] = between_cols[1]
-            fixed['disc_reason'] = between_cols[2]
+            fixed.setdefault('disc_type', between_cols[0])
+            fixed.setdefault('disc_date_order', between_cols[1])
+            fixed.setdefault('disc_reason', between_cols[2])
 
     # No positional guessing: a column that is not recognised by its header stays
     # unread, so a changed layout is rejected instead of silently mixing columns.
