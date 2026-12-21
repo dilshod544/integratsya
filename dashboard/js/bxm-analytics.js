@@ -127,8 +127,11 @@
         <tr class="bxm-row" data-branch="${esc(b.branch_name)}">
           <td style="color:#64748b;font-weight:700">${i + 1}</td>
           <td>
-            <div style="font-weight:800">${esc(b.branch_name)}</div>
-            <small style="color:#64748b">ср. ${nf.format(b.avg_per_cashier || 0)} опер./кассир</small>
+            <div style="font-weight:800;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span>${esc(b.branch_name)}</span>
+              ${b.is_24_7 ? '<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc">24/7</span>' : ''}
+            </div>
+            <small style="color:#64748b">ср. ${nf.format(b.avg_per_cashier || 0)} опер./кассир${b.avg_load_percent != null ? ` · нагрузка ${nf1.format(b.avg_load_percent)}%` : ''}</small>
           </td>
           <td style="min-width:170px">${channelCell}</td>
           <td style="font-weight:750">${nf.format(b.cashiers || 0)}${(b.staff_count != null && Number(b.staff_count) > 0) ? ` <span style="color:#64748b;font-weight:600">/ ${nf.format(b.staff_count)}</span>` : ''}</td>
@@ -201,6 +204,7 @@
     const idx = allStats.findIndex((b) => b.branch_name === selectedBranch);
     $('d-name').textContent = selectedBranch;
     $('d-rank').textContent = idx >= 0 ? `Место №${idx + 1}` : '—';
+    if ($('d-24-7')) $('d-24-7').style.display = meta?.is_24_7 ? '' : 'none';
     $('d-ops').textContent = meta ? nf.format(meta.operations) : '—';
     $('d-share').textContent = meta ? `${(meta.pct || 0).toLocaleString('ru-RU')}% от всей сети` : '—';
     if (meta) {
@@ -438,7 +442,7 @@
 
     let url = `${base}/api/cashiers/analytics?page=1&page_size=200&branch=${encodeURIComponent(branchName)}`;
     if (selectedImport) url += `&import_id=${encodeURIComponent(selectedImport)}`;
-    if (selectedRole) url += `&role=${encodeURIComponent(selectedRole)}`;
+    if (selectedRole) url += `&role=${encodeURIComponent(selectedRole)}&by_channel=1`;
 
     try {
       const r = await fetch(url, { credentials: 'same-origin' });
@@ -457,6 +461,7 @@
         `${d.import?.period_label || ''} · ${d.import?.filename || ''} · ${nf.format(detailCashiers.length)} кассиров${roleHint}`;
 
       const s = d.summary || {};
+      if ($('d-24-7') && s.is_24_7) $('d-24-7').style.display = '';
       if (s.operations != null) {
         $('d-ops').textContent = nf.format(s.operations);
         const networkOps = allStats.reduce((acc, x) => acc + (x.operations || 0), 0) || 1;

@@ -2275,8 +2275,9 @@ async def get_cashier_analytics(
     position: Optional[str] = Query(None, description="Фильтр по лавозим/должности"),
     status: Optional[str] = Query(None, description="Фильтр по статусу (работает/отпуск/больничный...)"),
     branch: Optional[str] = Query(None, description="Фильтр по филиалу/БХМ"),
+    by_channel: bool = Query(False, description="БХМ: при role=back/front список = все с операциями в канале"),
 ):
-    return cashier_analytics(import_id, page, page_size, role, search, position, status, branch)
+    return cashier_analytics(import_id, page, page_size, role, search, position, status, branch, by_channel)
 
 
 @app.get("/api/cashiers/analytics/export", summary="Excel: аналитика кассиров (БХМ / структура / топ)")
