@@ -98,8 +98,8 @@ def test_system_prompt_is_the_same_whatever_the_data(fake):
         assert "{{" + key + "}}" in ai.system_prompt()
 
 
-def test_sanitize_keeps_ordinary_words():
-    ai._entity_cache.update({"at": 1e18, "re": None})
+def test_sanitize_keeps_ordinary_words(monkeypatch):
+    monkeypatch.setattr(ai, "_entity_re", lambda: None)
     assert ai.sanitize("за 90 дней, 12.5% и 1 200 000 сум") == "за [число] дней, [число] и [число] сум"
     assert ai.sanitize("Почему системе хватает меньше наличных?") == "Почему системе хватает меньше наличных?"
 

@@ -50,15 +50,15 @@ def test_module_requires_admin_when_platform_login_is_on(pg_db, monkeypatch):
     with TestClient(_app(monkeypatch, False)) as c:
         import core.auth as core_auth  # путь к core появляется после импорта api.main
 
-        core_auth.update_user(1, new_password="secret1")
+        core_auth.update_user(1, new_password="SecretPass123!")
         role = next(r for r in core_auth.list_roles() if r["name"] == "viewer")
-        core_auth.create_user("viewer1", "secret2", None, role["id"])
+        core_auth.create_user("viewer1", "ViewerPass123!", None, role["id"])
 
         url = "/api/data-console/tables"
         assert c.get(url).status_code == 401
-        assert c.post("/api/auth/login", json={"username": "viewer1", "password": "secret2"}).status_code == 200
+        assert c.post("/api/auth/login", json={"username": "viewer1", "password": "ViewerPass123!"}).status_code == 200
         assert c.get(url).status_code == 403
-        assert c.post("/api/auth/login", json={"username": "admin", "password": "secret1"}).status_code == 200
+        assert c.post("/api/auth/login", json={"username": "admin", "password": "SecretPass123!"}).status_code == 200
         assert c.get(url).status_code == 200
 
 
@@ -66,7 +66,7 @@ def test_password_columns_are_never_returned_or_searchable(client):
     with connect() as conn:
         stored = conn.execute("SELECT password_hash FROM public.users LIMIT 1").fetchone()["password_hash"]
     data = client.get("/api/data-console/tables/public/users").json()
-    assert {"password_hash", "password_salt"} == set(data["hidden_columns"])
+    assert {"password_hash", "password_salt", "must_change_password"} == set(data["hidden_columns"])
     assert "password_hash" not in data["rows"][0]
     assert client.get("/api/data-console/tables/public/users", params={"q": stored}).json()["total"] == 0
     assert client.get("/api/data-console/tables/public/users", params={"sort": "password_hash"}).status_code == 400
