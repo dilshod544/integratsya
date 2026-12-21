@@ -375,7 +375,52 @@ def _operation_totals(rows: List[Dict[str, Any]], role_q: str):
     return categories, bek_tot, front_tot
 
 
-def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role: Optional[str]) -> Dict[str, Any]:
+_SURXONDARYO_KEYS = ('сурхондар', 'сурхандар', 'surxondar', 'surxandar', 'surkhandar')
+
+
+def is_24_7_branch(branch_name: Optional[str]) -> bool:
+    """Surxondaryo BXO/BXM works 24/7 and keeps legacy load calculation."""
+    low = (branch_name or '').strip().lower()
+    return any(k in low for k in _SURXONDARYO_KEYS)
+
+
+def _is_universal_position(position: Optional[str]) -> bool:
+    low = (position or '').strip().lower()
+    return 'universal' in low or 'универсал' in low
+
+
+def compute_branch_load_percent(rows: List[Dict[str, Any]], branch_name: Optional[str] = None) -> float:
+    """Branch workload %:
+    - Surxondaryo (24/7): legacy average over rows with operations_count > 0.
+    - All other branches: average load_percent of working Universal cashiers
+      with load_percent > 0 (0% rows are strictly excluded).
+    """
+    if is_24_7_branch(branch_name):
+        working = [x for x in rows if float(x.get('operations_count') or 0) > 0]
+        if not working:
+            return 0.0
+        return round(sum(float(x.get('load_percent') or 0) for x in working) / len(working), 1)
+
+    loads = [
+        float(x.get('load_percent') or 0)
+        for x in rows
+        if not _is_true_absent(x)
+        and _is_universal_position(x.get('position'))
+        and float(x.get('load_percent') or 0) > 0
+    ]
+    if not loads:
+        return 0.0
+    return round(sum(loads) / len(loads), 1)
+
+
+def _summary(
+    rows: List[Dict[str, Any]],
+    bek_tot: float,
+    front_tot: float,
+    role: Optional[str],
+    ops_rows: Optional[List[Dict[str, Any]]] = None,
+    branch: Optional[str] = None,
+) -> Dict[str, Any]:
     role_q = str(role or '').strip().lower()
     if role_q == 'back':
         total_ops = bek_tot
@@ -385,9 +430,16 @@ def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role:
         bek_tot = 0.0
     else:
         total_ops = bek_tot + front_tot
-    total_min = sum(float(x.get('operations_minutes', 0) or 0) for x in rows)
+    # Minutes follow the same channel as operations (BЭК minutes for back, ФРОНТ for front).
+    base = ops_rows if ops_rows is not None else rows
+    min_key = {'back': 'bek_minutes', 'front': 'front_minutes'}.get(role_q, 'operations_minutes')
+    total_min = sum(float(x.get(min_key, 0) or 0) for x in base)
     working = [x for x in rows if float(x.get('operations_count') or 0) > 0]
-    tot_load = sum(float(x.get('load_percent', 0) or 0) for x in working)
+    if branch:
+        avg_load = compute_branch_load_percent(base, branch)
+    else:
+        tot_load = sum(float(x.get('load_percent', 0) or 0) for x in working)
+        avg_load = round(tot_load / len(working), 1) if working else 0.0
     maternity_all = [x for x in rows if x.get('hr_status_code') == 'maternity']
     maternity = [x for x in maternity_all if not is_uncovered_absence(x)]
     count = lambda pred: sum(1 for x in rows if pred(x))
@@ -401,7 +453,8 @@ def _summary(rows: List[Dict[str, Any]], bek_tot: float, front_tot: float, role:
         'minutes': round(total_min),
         'hours': round(total_min / 60, 1),
         'avg_seconds_per_operation': round(total_min * 60 / total_ops, 1) if total_ops else 0,
-        'avg_load_percent': round(tot_load / len(working), 1) if working else 0,
+        'avg_load_percent': avg_load,
+        'is_24_7': is_24_7_branch(branch) if branch else False,
         'bek_operations': round(bek_tot),
         'bek_pct': round(bek_tot / total_ops * 100, 1) if total_ops else 0,
         'front_operations': round(front_tot),
@@ -460,19 +513,31 @@ def total_staff_slots(rows: List[Dict[str, Any]]) -> int:
     return int(sum(staff_slots_by_branch(rows).values()))
 
 
-def _bxm_stats(rows: List[Dict[str, Any]], role: Optional[str] = None) -> List[Dict[str, Any]]:
+def _bxm_stats(
+    rows: List[Dict[str, Any]],
+    role: Optional[str] = None,
+    count_rows: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
     """Операции по каждому БХМ: сумма по убыванию + доля от общей суммы.
 
+    rows — все кассиры с операциями (для суммы БЭК/ФРОНТ по каналу).
+    count_rows — кассиры выбранного типа (для поля «кассиров»); по умолчанию = rows.
     role=back|front → operations and channel totals only for that side.
     staff_count is taken once per branch (Excel «Штатлари сони»), never summed by rows.
     """
     role_q = str(role or '').strip().lower()
+    counted = count_rows if count_rows is not None else rows
+    cashier_counts: dict[str, int] = {}
+    for x in counted:
+        cname = (x.get('branch_name') or '').strip() or 'Не указан'
+        cashier_counts[cname] = cashier_counts.get(cname, 0) + 1
+
     buckets: dict[str, dict[str, Any]] = {}
     for x in rows:
         name = (x.get('branch_name') or '').strip() or 'Не указан'
         b = buckets.setdefault(name, {
-            'operations': 0.0, 'cashiers': 0.0, 'bek': 0.0, 'front': 0.0,
-            'staff_vals': [],
+            'operations': 0.0, 'bek': 0.0, 'front': 0.0,
+            'staff_vals': [], 'working': 0, 'rows': [],
         })
         b['operations'] += _top_metric_value(x, role)
         bek = float(x.get('bek_count', 0) or 0)
@@ -484,19 +549,27 @@ def _bxm_stats(rows: List[Dict[str, Any]], role: Optional[str] = None) -> List[D
         else:
             b['bek'] += bek
             b['front'] += front
-        b['cashiers'] += 1
+        if float(x.get('operations_count') or 0) > 0:
+            b['working'] += 1
+        b['rows'].append(x)
         b['staff_vals'].append(_staff_value(x))
+    if role_q in ('back', 'front'):
+        # Kanal bo‘yicha operatsiyasi yo‘q filiallarni ro‘yxatdan chiqarib tashlaymiz
+        buckets = {k: v for k, v in buckets.items() if v['operations'] > 0}
     total_ops = sum(v['operations'] for v in buckets.values()) or 0.0
     out = []
     for name, v in buckets.items():
         ops = round(v['operations'])
-        cashiers = int(v['cashiers'])
+        cashiers = cashier_counts.get(name, 0)
         staff = pick_branch_staff_count(v['staff_vals'])
         out.append({
             'branch_name': name,
             'operations': ops,
             'cashiers': cashiers,
+            'working_cashiers': v['working'],
             'staff_count': staff,
+            'avg_load_percent': compute_branch_load_percent(v['rows'], name),
+            'is_24_7': is_24_7_branch(name),
             'bek_operations': round(v['bek']),
             'front_operations': round(v['front']),
             'avg_per_cashier': round(ops / cashiers) if cashiers else 0,
@@ -523,8 +596,14 @@ def cashier_analytics(
     position: Optional[str] = None,
     status: Optional[str] = None,
     branch: Optional[str] = None,
+    by_channel: bool = False,
 ) -> Dict[str, Any]:
-    """Filtered, paginated analytics for one monthly import (latest month by default)."""
+    """Filtered, paginated analytics for one monthly import (latest month by default).
+
+    by_channel=True (BXM филиал): при role=back|front список кассиров — все, у кого есть
+    операции в этом канале (включая универсальных), и сумма колонки = итог филиала.
+    По умолчанию список = кассиры выбранного типа (как на странице кассиров).
+    """
     imports = list_cashier_imports()
     info = next((i for i in imports if i['id'] == import_id), None) if import_id else (imports[0] if imports else None)
     if not info:
@@ -537,15 +616,23 @@ def cashier_analytics(
     branches_list = sorted({(x.get('branch_name') or '').strip() for x in universe if (x.get('branch_name') or '').strip()})
 
     role_q = str(role or '').strip().lower()
+    # Kassir jadvali: role (back/front) = kassir turi (asosiy yo‘nalishi) — kassirlar soni uchun.
     rows = _filter_rows(universe, branches_list, role, search, position, status, branch)
+    # Operatsiyalar: kanal bo‘yicha (BЭК yoki ФРОНТ) — kassir turiga qaramay, barcha kassirlar
+    # bo‘yicha. Shunda «Только ФРОНТ» hamma front operatsiyalarni ko‘rsatadi.
+    ops_rows = _filter_rows(universe, branches_list, None, search, position, status, branch)
 
-    top_cashiers, top_by_position = _build_top_lists(rows, role_q)
+    top_cashiers, top_by_position = _build_top_lists(ops_rows, role_q)
+    list_rows = rows
+    if by_channel and role_q in ('back', 'front'):
+        list_rows = [x for x in ops_rows if _top_metric_value(x, role_q) > 0]
+    list_rows = sorted(list_rows, key=lambda z: (-_top_metric_value(z, role_q), z.get('full_name') or ''))
     rows = sorted(rows, key=lambda z: (-_top_metric_value(z, role_q), z.get('full_name') or ''))
-    categories_list, bek_tot, front_tot = _operation_totals(rows, role_q)
-    bxm_stats = _bxm_stats(rows, role_q)
+    categories_list, bek_tot, front_tot = _operation_totals(ops_rows, role_q)
+    bxm_stats = _bxm_stats(ops_rows, role_q, count_rows=rows)
     bxm_top10 = [b for b in bxm_stats if b['operations'] > 0][:10]
 
-    total = len(rows)
+    total = len(list_rows)
     page_size = min(max(1, page_size), 200)
     total_pages = max(1, (total + page_size - 1) // page_size)
     page = min(max(1, page), total_pages)
@@ -554,8 +641,8 @@ def cashier_analytics(
     return {
         'import': info,
         'imports': imports,
-        'summary': _summary(rows, bek_tot, front_tot, role),
-        'cashiers': rows[start:start + page_size],
+        'summary': _summary(rows, bek_tot, front_tot, role, ops_rows=ops_rows, branch=branch),
+        'cashiers': list_rows[start:start + page_size],
         'top_cashiers': top_cashiers,
         'categories': categories_list,
         'positions': positions_list,
@@ -753,47 +840,35 @@ def export_cashier_analytics_xlsx(
     # —— БХМ ——
     if kind in {'bxm', 'all'}:
         if role_q == 'back':
-            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
-            rows = [
-                (i, b['branch_name'], b['operations'], b.get('bek_operations'),
-                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
-                for i, b in enumerate(bxm, start=1)
-            ]
-            num = {1, 3, 4, 5, 6, 7}
-        elif role_q == 'front':
-            headers = ['№', 'БХМ', 'Операций', 'ФРОНТ', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
-            rows = [
-                (i, b['branch_name'], b['operations'], b.get('front_operations'),
-                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
-                for i, b in enumerate(bxm, start=1)
-            ]
-            num = {1, 3, 4, 5, 6, 7}
-        else:
-            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'ФРОНТ', 'Кассиров', 'Среднее_на_кассира', 'Доля_%']
-            rows = [
-                (i, b['branch_name'], b['operations'], b.get('bek_operations'), b.get('front_operations'),
-                 b['cashiers'], b.get('avg_per_cashier'), b['pct'])
-                for i, b in enumerate(bxm, start=1)
-            ]
-            num = {1, 3, 4, 5, 6, 7, 8}
-        write_table('БХМ', headers, rows, num_cols=num)
-
-        def bxm_tuple(i, b):
-            if role_q == 'back':
+            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            def bxm_tuple(i, b):
                 return (
                     i, b['branch_name'], b['operations'], b.get('bek_operations'),
-                    b['cashiers'], b.get('avg_per_cashier'), b['pct'],
+                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
+                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
                 )
-            if role_q == 'front':
+            num = {1, 3, 4, 5, 6, 7, 8, 9, 10}
+        elif role_q == 'front':
+            headers = ['№', 'БХМ', 'Операций', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            def bxm_tuple(i, b):
                 return (
                     i, b['branch_name'], b['operations'], b.get('front_operations'),
-                    b['cashiers'], b.get('avg_per_cashier'), b['pct'],
+                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
+                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
                 )
-            return (
-                i, b['branch_name'], b['operations'],
-                b.get('bek_operations'), b.get('front_operations'),
-                b['cashiers'], b.get('avg_per_cashier'), b['pct'],
-            )
+            num = {1, 3, 4, 5, 6, 7, 8, 9, 10}
+        else:
+            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            def bxm_tuple(i, b):
+                return (
+                    i, b['branch_name'], b['operations'],
+                    b.get('bek_operations'), b.get('front_operations'),
+                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
+                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
+                )
+            num = {1, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+        rows = [bxm_tuple(i, b) for i, b in enumerate(bxm, start=1)]
+        write_table('БХМ', headers, rows, num_cols=num)
 
         write_table(
             'Топ10_БХМ',
