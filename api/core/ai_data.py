@@ -626,7 +626,12 @@ def export_xlsx(user: Dict[str, Any], spec: Dict[str, Any]) -> Tuple[bytes, str]
     """Excel по запросу ИИ: собирается на сервере с настоящими именами, в модель не уходит."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
-    res = run_query(user, {**spec, "limit": MAX_EXPORT_ROWS}, limit_cap=MAX_EXPORT_ROWS)
+    if spec.get("sql"):
+        from . import ai_sql
+        res = ai_sql.run(user, spec["sql"], cap=MAX_EXPORT_ROWS)
+        res.update(dataset="sql", columns={c: c for c in res["columns"]})
+    else:
+        res = run_query(user, {**spec, "limit": MAX_EXPORT_ROWS}, limit_cap=MAX_EXPORT_ROWS)
     if not res["rows"]:
         raise DataError("По этому запросу нет строк")
     wb = Workbook()

@@ -250,6 +250,9 @@ def init_db() -> None:
         from .auth import sync_admin_password_from_env
 
         sync_admin_password_from_env()
+        from .ai_sql import setup_reader
+
+        setup_reader()          # после всех таблиц; неудача выключает только SQL для ИИ
         _schema_ready = True
     log.info("База данных инициализирована: %s", _safe_url())
 

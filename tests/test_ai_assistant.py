@@ -214,6 +214,18 @@ def test_only_zero_retention_provider(world):
     assert "tid=T1" in p["messages"][-2]["content"]
 
 
+def test_answer_written_together_with_a_button_is_not_lost(world):
+    first = _call("propose_action", action="open_page", page="analytics")
+    first["content"] = "**Главный вывод** и цифры"
+    world.script += [first, {"content": "Кнопка ниже."}]
+    e = _ask(ADMIN, "что важно?")[-1]
+    assert e["text"] == "**Главный вывод** и цифры\n\nКнопка ниже." == e["raw"] and len(e["actions"]) == 1
+    lookup = _call("query_data", dataset="atm_status")
+    lookup["content"] = "Сейчас посмотрю"
+    world.script += [lookup, {"content": "Итог"}]
+    assert _ask(ADMIN, "а теперь?")[-1]["text"] == "Итог"
+
+
 def test_endless_tool_calls_are_stopped(world):
     world.script += [_call("query_data", dataset="atm_status")] * ai.MAX_ROUNDS + [{"content": "итог"}]
     events = _ask(ADMIN, "считай")
