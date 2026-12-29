@@ -78,13 +78,13 @@ def apply_replacement_pairing(rows: List[Dict[str, Any]]) -> None:
     by_branch_pos: dict[tuple[str, str], list] = defaultdict(list)
     for x in rows:
         by_branch_pos[
-            ((x.get('branch_name') or '').strip(), (x.get('position') or '').strip())
+            (_staff_branch(x), (x.get('position') or '').strip())
         ].append(x)
     _zip_pair(by_branch_pos)
 
     by_branch: dict[str, list] = defaultdict(list)
     for x in rows:
-        by_branch[(x.get('branch_name') or '').strip()].append(x)
+        by_branch[_staff_branch(x)].append(x)
     _zip_pair(by_branch)
 
 
@@ -184,9 +184,18 @@ def _enrich(x: dict, detail: bool = False):
     if not x.get('employee_number'):
         x['employee_number'] = raw.get('employee_number', '') if isinstance(raw, dict) else ''
     x['branch_name'] = clean_branch_name(x.get('branch_name', ''))
+    home_raw = x.get('home_branch_name') or x.get('branch_name') or ''
+    x['home_branch_name'] = clean_branch_name(home_raw) or x['branch_name']
+    if x.get('worked_branch_name'):
+        x['worked_branch_name'] = clean_branch_name(x.get('worked_branch_name'))
+    x['branch_reassigned'] = bool(
+        x['home_branch_name'] and x['branch_name'] and x['home_branch_name'] != x['branch_name']
+    )
     x['staff_count'] = _staff_value(x)
     if x.get('branch_code') is not None:
         x['branch_code'] = str(x.get('branch_code') or '').strip() or None
+    if x.get('home_branch_code') is not None:
+        x['home_branch_code'] = str(x.get('home_branch_code') or '').strip() or None
 
     # Prefer Excel load_percent persisted on the row; recompute only if missing.
     lp = float(x.get('load_percent') or 0)
@@ -319,7 +328,7 @@ def _filter_rows(
         def haystack(x):
             return search_fold(' '.join(str(x.get(k) or '') for k in (
                 'full_name', 'position', 'tab_number', 'employee_number', 'hr_status_label',
-                'branch_name', 'raw_note', 'replaced_by_full_name', 'replacing_full_name',
+                'branch_name', 'home_branch_name', 'raw_note', 'replaced_by_full_name', 'replacing_full_name',
             )))
         rows = [x for x in rows if all(w in haystack(x) for w in q_words)]
     return rows
@@ -389,28 +398,100 @@ def _is_universal_position(position: Optional[str]) -> bool:
     return 'universal' in low or 'универсал' in low
 
 
+def branch_load_sample(rows: List[Dict[str, Any]], branch_name: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Cashiers whose load_percent enters the branch average."""
+    if is_24_7_branch(branch_name):
+        return [x for x in rows if float(x.get('operations_count') or 0) > 0]
+    return [
+        x for x in rows
+        if not _is_true_absent(x)
+        and _is_universal_position(x.get('position'))
+        and float(x.get('load_percent') or 0) > 0
+    ]
+
+
+def branch_staff_advice(
+    rows: List[Dict[str, Any]],
+    branch_name: Optional[str],
+    staff_count: int,
+    operations: int,
+) -> Dict[str, Any]:
+    """Load band and a staffing hint. Never invents a cut when the inputs are incomplete.
+
+    Bands: >=80 good, 60–79.9 normal, <60 low.
+    A штат reduction is estimated only when load is measured, штат is known,
+    and the same Universal cashiers scaled to 60% would need fewer slots.
+    The result is an orientation for review, not an order to release people.
+    """
+    import math
+
+    sample = branch_load_sample(rows, branch_name)
+    load = compute_branch_load_percent(rows, branch_name)
+    base = {
+        'load_sample': len(sample),
+        'load_measured': bool(sample) and load > 0,
+        'staff_cut': None,
+        'staff_needed': None,
+    }
+    if not sample or load <= 0:
+        base.update({
+            'load_status': 'unknown',
+            'load_status_label': 'Нет данных',
+            'staff_advice': 'Нагрузка не рассчитана: нет кассира, чья нагрузка входит в среднее филиала. Сокращение штата не предлагается.',
+        })
+        return base
+    if load >= 80:
+        base.update({
+            'load_status': 'good',
+            'load_status_label': 'Хорошо',
+            'staff_advice': 'Нагрузка 80% и выше. Сокращение штата не предлагается.',
+        })
+        return base
+    if load >= 60:
+        base.update({
+            'load_status': 'normal',
+            'load_status_label': 'Норма',
+            'staff_advice': 'Нагрузка от 60% до 79%. Сокращение штата не предлагается.',
+        })
+        return base
+
+    needed = max(1, math.ceil(len(sample) * load / 60.0 - 1e-9))
+    base['staff_needed'] = needed
+    base['load_status'] = 'low'
+    base['load_status_label'] = 'Низкая'
+    if not staff_count:
+        base['staff_advice'] = (
+            f'Нагрузка {load:.1f}% ниже 60%. Операций: {operations}. '
+            f'Штат в файле не указан, поэтому на сколько сокращать — не рассчитано. '
+            f'Ориентир по кассирам в расчёте нагрузки: {needed} при цели 60%.'
+        )
+        return base
+    cut = max(0, int(staff_count) - needed)
+    base['staff_cut'] = cut
+    if cut <= 0:
+        base['staff_advice'] = (
+            f'Нагрузка {load:.1f}% ниже 60%, но штат ({staff_count}) уже не больше ориентира {needed}. '
+            f'Сокращение не предлагается: низкая нагрузка может быть из-за отсутствий или неполного месяца.'
+        )
+    else:
+        base['staff_advice'] = (
+            f'Нагрузка {load:.1f}% ниже 60%. Операций: {operations}. '
+            f'Ориентир штата при цели 60%: {needed}. Сейчас штат {staff_count}, разница {cut}. '
+            f'Это оценка для проверки, не решение об освобождении сотрудника.'
+        )
+    return base
+
+
 def compute_branch_load_percent(rows: List[Dict[str, Any]], branch_name: Optional[str] = None) -> float:
     """Branch workload %:
     - Surxondaryo (24/7): legacy average over rows with operations_count > 0.
     - All other branches: average load_percent of working Universal cashiers
       with load_percent > 0 (0% rows are strictly excluded).
     """
-    if is_24_7_branch(branch_name):
-        working = [x for x in rows if float(x.get('operations_count') or 0) > 0]
-        if not working:
-            return 0.0
-        return round(sum(float(x.get('load_percent') or 0) for x in working) / len(working), 1)
-
-    loads = [
-        float(x.get('load_percent') or 0)
-        for x in rows
-        if not _is_true_absent(x)
-        and _is_universal_position(x.get('position'))
-        and float(x.get('load_percent') or 0) > 0
-    ]
-    if not loads:
+    sample = branch_load_sample(rows, branch_name)
+    if not sample:
         return 0.0
-    return round(sum(loads) / len(loads), 1)
+    return round(sum(float(x.get('load_percent') or 0) for x in sample) / len(sample), 1)
 
 
 def _summary(
@@ -420,6 +501,7 @@ def _summary(
     role: Optional[str],
     ops_rows: Optional[List[Dict[str, Any]]] = None,
     branch: Optional[str] = None,
+    staff_slots: Optional[int] = None,
 ) -> Dict[str, Any]:
     role_q = str(role or '').strip().lower()
     if role_q == 'back':
@@ -443,7 +525,7 @@ def _summary(
     maternity_all = [x for x in rows if x.get('hr_status_code') == 'maternity']
     maternity = [x for x in maternity_all if not is_uncovered_absence(x)]
     count = lambda pred: sum(1 for x in rows if pred(x))
-    staff_total = total_staff_slots(rows)
+    staff_total = staff_slots if staff_slots is not None else total_staff_slots(rows)
     return {
         'cashiers': len(rows),
         'working_cashiers': len(working),
@@ -499,12 +581,17 @@ def pick_branch_staff_count(values: List[int]) -> int:
     return max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
 
 
+def _staff_branch(row: Dict[str, Any]) -> str:
+    """Штат belongs to the home branch, even if the cashier worked elsewhere."""
+    home = (row.get('home_branch_name') or '').strip()
+    return home or (row.get('branch_name') or '').strip() or 'Не указан'
+
+
 def staff_slots_by_branch(rows: List[Dict[str, Any]]) -> Dict[str, int]:
-    """branch_name → approved staff slots (Штатлари сони), once per branch."""
+    """branch_name → approved staff slots (Штатлари сони), once per home branch."""
     by: dict[str, list[int]] = {}
     for x in rows:
-        name = (x.get('branch_name') or '').strip() or 'Не указан'
-        by.setdefault(name, []).append(_staff_value(x))
+        by.setdefault(_staff_branch(x), []).append(_staff_value(x))
     return {name: pick_branch_staff_count(vals) for name, vals in by.items()}
 
 
@@ -517,6 +604,8 @@ def _bxm_stats(
     rows: List[Dict[str, Any]],
     role: Optional[str] = None,
     count_rows: Optional[List[Dict[str, Any]]] = None,
+    staff_by_branch: Optional[Dict[str, int]] = None,
+    include_staff_only: bool = False,
 ) -> List[Dict[str, Any]]:
     """Операции по каждому БХМ: сумма по убыванию + доля от общей суммы.
 
@@ -561,7 +650,10 @@ def _bxm_stats(
     for name, v in buckets.items():
         ops = round(v['operations'])
         cashiers = cashier_counts.get(name, 0)
-        staff = pick_branch_staff_count(v['staff_vals'])
+        if staff_by_branch is not None:
+            staff = int(staff_by_branch.get(name) or 0)
+        else:
+            staff = pick_branch_staff_count(v['staff_vals'])
         out.append({
             'branch_name': name,
             'operations': ops,
@@ -570,11 +662,31 @@ def _bxm_stats(
             'staff_count': staff,
             'avg_load_percent': compute_branch_load_percent(v['rows'], name),
             'is_24_7': is_24_7_branch(name),
+            **branch_staff_advice(v['rows'], name, staff, ops),
             'bek_operations': round(v['bek']),
             'front_operations': round(v['front']),
             'avg_per_cashier': round(ops / cashiers) if cashiers else 0,
             'pct': round(100.0 * v['operations'] / total_ops, 1) if total_ops else 0.0,
         })
+    if include_staff_only and staff_by_branch and role_q not in ('back', 'front'):
+        seen = {z['branch_name'] for z in out}
+        for name, staff in staff_by_branch.items():
+            if name in seen or not staff:
+                continue
+            out.append({
+                'branch_name': name,
+                'operations': 0,
+                'cashiers': 0,
+                'working_cashiers': 0,
+                'staff_count': int(staff),
+                'avg_load_percent': 0.0,
+                'is_24_7': is_24_7_branch(name),
+                **branch_staff_advice([], name, int(staff), 0),
+                'bek_operations': 0,
+                'front_operations': 0,
+                'avg_per_cashier': 0,
+                'pct': 0.0,
+            })
     out.sort(key=lambda z: (-z['operations'], z['branch_name']))
     return out
 
@@ -613,7 +725,12 @@ def cashier_analytics(
         universe = build_cashier_rows(c, info['id'])
 
     positions_list = sorted({(x.get('position') or '').strip() or 'Прочее' for x in universe})
-    branches_list = sorted({(x.get('branch_name') or '').strip() for x in universe if (x.get('branch_name') or '').strip()})
+    branches_list = sorted({
+        name
+        for x in universe
+        for name in ((x.get('branch_name') or '').strip(), (x.get('home_branch_name') or '').strip())
+        if name
+    })
 
     role_q = str(role or '').strip().lower()
     # Kassir jadvali: role (back/front) = kassir turi (asosiy yo‘nalishi) — kassirlar soni uchun.
@@ -629,7 +746,12 @@ def cashier_analytics(
     list_rows = sorted(list_rows, key=lambda z: (-_top_metric_value(z, role_q), z.get('full_name') or ''))
     rows = sorted(rows, key=lambda z: (-_top_metric_value(z, role_q), z.get('full_name') or ''))
     categories_list, bek_tot, front_tot = _operation_totals(ops_rows, role_q)
-    bxm_stats = _bxm_stats(ops_rows, role_q, count_rows=rows)
+    staff_map = staff_slots_by_branch(universe)
+    bxm_stats = _bxm_stats(
+        ops_rows, role_q, count_rows=rows,
+        staff_by_branch=staff_map,
+        include_staff_only=not branch and not search and not position and not status,
+    )
     bxm_top10 = [b for b in bxm_stats if b['operations'] > 0][:10]
 
     total = len(list_rows)
@@ -641,7 +763,13 @@ def cashier_analytics(
     return {
         'import': info,
         'imports': imports,
-        'summary': _summary(rows, bek_tot, front_tot, role, ops_rows=ops_rows, branch=branch),
+        'summary': _summary(
+            rows, bek_tot, front_tot, role, ops_rows=ops_rows, branch=branch,
+            staff_slots=(
+                staff_map.get(next((b for b in branches_list if _branch_key(b) == _branch_key(branch)), ''), 0)
+                if branch else sum(staff_map.values())
+            ),
+        ),
         'cashiers': list_rows[start:start + page_size],
         'top_cashiers': top_cashiers,
         'categories': categories_list,
@@ -781,6 +909,11 @@ def export_cashier_analytics_xlsx(
         ('Кассиров', len(cashiers_all)),
         ('Филиалов', len(bxm)),
         ('Видов операций', len(cats)),
+        ('Хорошо · 80%+', sum(1 for b in bxm if b.get('load_status') == 'good')),
+        ('Норма · 60–79%', sum(1 for b in bxm if b.get('load_status') == 'normal')),
+        ('Низкая · ниже 60%', sum(1 for b in bxm if b.get('load_status') == 'low')),
+        ('Нет данных', sum(1 for b in bxm if b.get('load_status') == 'unknown')),
+        ('Оценка штата', 'Ориентир для проверки. Если нагрузка не посчитана или штат не указан, сокращение не предлагается.'),
     ]:
         meta.append(list(row))
     style_header(meta, 2)
@@ -837,36 +970,46 @@ def export_cashier_analytics_xlsx(
 
     write_table('KPI', kpi_headers, [kpi_row], num_cols=set(range(4, len(kpi_headers) + 1)))
 
+    def export_staff(b):
+        staff = b.get('staff_count')
+        return staff if staff not in (None, '', 0, 0.0) else None
+
+    def export_load(b):
+        return b.get('avg_load_percent') if b.get('load_measured') else None
+
     # —— БХМ ——
     if kind in {'bxm', 'all'}:
         if role_q == 'back':
-            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            headers = ['№', 'БХМ', '24/7', 'Операций', 'БЭК', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Кассиров_в_нагрузке', 'Оценка', 'Сократить_штат', 'Рекомендация', 'Среднее_на_кассира', 'Доля_%']
             def bxm_tuple(i, b):
                 return (
-                    i, b['branch_name'], b['operations'], b.get('bek_operations'),
-                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
-                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
+                    i, b['branch_name'], '24/7' if b.get('is_24_7') else '', b['operations'], b.get('bek_operations'),
+                    export_staff(b), b.get('working_cashiers'), b['cashiers'],
+                    export_load(b), b.get('load_sample'), b.get('load_status_label'), b.get('staff_cut'),
+                    b.get('staff_advice'), b.get('avg_per_cashier'), b['pct'],
                 )
-            num = {1, 3, 4, 5, 6, 7, 8, 9, 10}
+            num = {1, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15}
         elif role_q == 'front':
-            headers = ['№', 'БХМ', 'Операций', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            headers = ['№', 'БХМ', '24/7', 'Операций', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Кассиров_в_нагрузке', 'Оценка', 'Сократить_штат', 'Рекомендация', 'Среднее_на_кассира', 'Доля_%']
             def bxm_tuple(i, b):
                 return (
-                    i, b['branch_name'], b['operations'], b.get('front_operations'),
-                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
-                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
+                    i, b['branch_name'], '24/7' if b.get('is_24_7') else '', b['operations'], b.get('front_operations'),
+                    export_staff(b), b.get('working_cashiers'), b['cashiers'],
+                    export_load(b), b.get('load_sample'), b.get('load_status_label'), b.get('staff_cut'),
+                    b.get('staff_advice'), b.get('avg_per_cashier'), b['pct'],
                 )
-            num = {1, 3, 4, 5, 6, 7, 8, 9, 10}
+            num = {1, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15}
         else:
-            headers = ['№', 'БХМ', 'Операций', 'БЭК', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Среднее_на_кассира', 'Доля_%']
+            headers = ['№', 'БХМ', '24/7', 'Операций', 'БЭК', 'ФРОНТ', 'Штат', 'Работают', 'Кассиров', 'Нагрузка_%', 'Кассиров_в_нагрузке', 'Оценка', 'Сократить_штат', 'Рекомендация', 'Среднее_на_кассира', 'Доля_%']
             def bxm_tuple(i, b):
                 return (
-                    i, b['branch_name'], b['operations'],
+                    i, b['branch_name'], '24/7' if b.get('is_24_7') else '', b['operations'],
                     b.get('bek_operations'), b.get('front_operations'),
-                    b.get('staff_count'), b.get('working_cashiers'), b['cashiers'],
-                    b.get('avg_load_percent'), b.get('avg_per_cashier'), b['pct'],
+                    export_staff(b), b.get('working_cashiers'), b['cashiers'],
+                    export_load(b), b.get('load_sample'), b.get('load_status_label'), b.get('staff_cut'),
+                    b.get('staff_advice'), b.get('avg_per_cashier'), b['pct'],
                 )
-            num = {1, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+            num = {1, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 16}
         rows = [bxm_tuple(i, b) for i, b in enumerate(bxm, start=1)]
         write_table('БХМ', headers, rows, num_cols=num)
 
@@ -896,44 +1039,49 @@ def export_cashier_analytics_xlsx(
 
     # —— Кассиры ——
     if kind in {'top', 'all'}:
+        def worked_label(t):
+            if t.get('branch_reassigned'):
+                return t.get('worked_branch_name') or t.get('branch_name') or ''
+            return ''
+
         if role_q == 'back':
-            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Статус',
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Штат_БХМ', 'Ишлаган_БХМ', 'Должность', 'Статус',
                   'БЭК', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
             def crow(i, t):
                 mins = float(t.get('operations_minutes') or 0)
                 return (
                     i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
-                    t.get('branch_name'), t.get('position'), t.get('hr_status_label'),
+                    t.get('branch_name'), t.get('home_branch_name'), worked_label(t), t.get('position'), t.get('hr_status_label'),
                     t.get('bek_count'), t.get('load_percent'),
                     round(mins), round(mins / 60, 1), t.get('days_worked'), t.get('std_days'),
                 )
-            nset = {1, 8, 9, 10, 11, 12, 13}
+            nset = {1, 10, 11, 12, 13, 14, 15}
         elif role_q == 'front':
-            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Статус',
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Штат_БХМ', 'Ишлаган_БХМ', 'Должность', 'Статус',
                   'ФРОНТ', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
             def crow(i, t):
                 mins = float(t.get('operations_minutes') or 0)
                 return (
                     i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
-                    t.get('branch_name'), t.get('position'), t.get('hr_status_label'),
+                    t.get('branch_name'), t.get('home_branch_name'), worked_label(t), t.get('position'), t.get('hr_status_label'),
                     t.get('front_count'), t.get('load_percent'),
                     round(mins), round(mins / 60, 1), t.get('days_worked'), t.get('std_days'),
                 )
-            nset = {1, 8, 9, 10, 11, 12, 13}
+            nset = {1, 10, 11, 12, 13, 14, 15}
         else:
-            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Должность', 'Роль', 'Статус',
+            ch = ['№', 'ФИО', 'Таб_номер', 'Таб_сотрудника', 'БХМ', 'Штат_БХМ', 'Ишлаган_БХМ', 'Должность', 'Роль', 'Статус',
                   'Операций', 'БЭК', 'ФРОНТ', 'Нагрузка_%', 'Минут', 'Часов', 'Дней_работы', 'Норма_дней']
             def crow(i, t):
                 mins = float(t.get('operations_minutes') or 0)
                 role_name = {'back': 'БЭК', 'front': 'ФРОНТ'}.get(t.get('cashier_type') or '', '—')
                 return (
                     i, t.get('full_name'), t.get('tab_number'), t.get('employee_number'),
-                    t.get('branch_name'), t.get('position'), role_name, t.get('hr_status_label'),
+                    t.get('branch_name'), t.get('home_branch_name'), worked_label(t), t.get('position'), role_name, t.get('hr_status_label'),
                     t.get('operations_count'), t.get('bek_count'), t.get('front_count'),
                     t.get('load_percent'), round(mins), round(mins / 60, 1),
                     t.get('days_worked'), t.get('std_days'),
                 )
-            nset = {1, 9, 10, 11, 12, 13, 14, 15, 16}
+            nset = {1, 11, 12, 13, 14, 15, 16, 17, 18}
 
         if kind in {'top', 'all'}:
             top_src = data.get('top_cashiers') or cashiers_all[:10]

@@ -11,7 +11,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <link rel="stylesheet" href="/dashboard/css/cashiers.css?v=periods2">
-  <link rel="stylesheet" href="/dashboard/css/bxm-analytics.css?v=9">
+  <link rel="stylesheet" href="/dashboard/css/bxm-analytics.css?v=11">
 </head>
 <body>
   <header>
@@ -102,6 +102,13 @@
         <button class="pill-btn active" type="button" id="chip-all" style="padding:8px 12px;font-size:12px">Все БХМ</button>
         <button class="pill-btn" type="button" id="chip-top10" style="padding:8px 12px;font-size:12px">Топ 10</button>
       </div>
+      <div class="load-bands" id="load-bands">
+        <button type="button" class="load-band good" data-status="good"><b id="band-good">—</b><span>Хорошо · 80%+</span></button>
+        <button type="button" class="load-band normal" data-status="normal"><b id="band-normal">—</b><span>Норма · 60–79%</span></button>
+        <button type="button" class="load-band low" data-status="low"><b id="band-low">—</b><span>Низкая · ниже 60%</span></button>
+        <button type="button" class="load-band unknown" data-status="unknown"><b id="band-unknown">—</b><span>Нет данных</span></button>
+      </div>
+      <p class="advice-note">Оценка штата — ориентир. Если нагрузка не посчитана или штат не указан, сокращение не предлагается.</p>
     </section>
 
     <section class="table-card">
@@ -117,7 +124,9 @@
               <th>БХМ / Филиал</th>
               <th id="th-channel">БЭК / ФРОНТ</th>
               <th>Кассиров / штат</th>
-              <th>Всего операций</th>
+              <th>Операций</th>
+              <th>Нагрузка</th>
+              <th>Оценка</th>
               <th>Доля %</th>
               <th></th>
             </tr>
@@ -216,6 +225,14 @@
           <div class="hint">опер. на 1 кассира</div>
         </div>
       </article>
+    </section>
+
+    <section class="bxm-advice" id="d-advice">
+      <div>
+        <div class="bxm-advice-kicker">Оценка штата</div>
+        <strong id="d-advice-status">—</strong>
+      </div>
+      <p id="d-advice-text">—</p>
     </section>
 
     <section class="bxm-panels">
@@ -334,7 +351,7 @@
     </section>
   </main>
 
-  <script src="/dashboard/js/bxm-analytics.js?v=13"></script>
+  <script src="/dashboard/js/bxm-analytics.js?v=18"></script>
   <script src="/dashboard/js/auth-nav.js"></script>
 </body>
 </html>

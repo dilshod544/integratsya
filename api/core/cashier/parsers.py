@@ -13,6 +13,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from .helpers import (
     BACK_KEYWORDS,
     SUMMARY_KEYWORDS,
+    clean_branch_name,
     norm,
     num,
     optional_text,
@@ -125,6 +126,133 @@ def _find_header_rows(all_rows: list) -> Tuple[int, int, int]:
     return header_idx, sub_header_idx, data_start_idx
 
 
+_WORKED_MARKERS = ('ишлаган', 'ishlagan', 'работал', 'фактическ', 'haqiqat', 'хакикат')
+_EMPTY_BRANCH = frozenset({'', '-', '—', 'none', 'null', 'nan'})
+
+
+def _is_worked_branch_header(nh: str) -> bool:
+    return any(k in nh for k in _WORKED_MARKERS)
+
+
+def _is_branch_code_header(nh: str) -> bool:
+    return any(k in nh for k in ('локал', 'lokal', 'local', 'мфо', 'mfo', 'код', 'kod', 'code'))
+
+
+def _is_branch_name_header(nh: str) -> bool:
+    return any(k in nh for k in ('бхм', 'bxm', 'bhm', 'филиал', 'номи', 'nomi', 'наименован', 'name'))
+
+
+def _header_key(header_row, sub_row, idx: int) -> str:
+    parts = []
+    for row in (header_row, sub_row):
+        if idx < len(row):
+            parts.append(sval(row[idx]))
+    return norm(' '.join(parts)).replace(' ', '')
+
+
+def _detect_worked_branch_columns(fixed: dict, header_row, sub_row) -> None:
+    """Columns after «Штат»: worked local code, then worked BXM name.
+
+    Old files have neither column. A second «Локал код» / «БХМ номи» after штат
+    is treated as the worked branch, so the first pair stays the home branch.
+    """
+    staff_idx = fixed.get('staff')
+    if staff_idx is None:
+        return
+    n_cols = max(len(header_row), len(sub_row))
+    assigned = {v for v in fixed.values() if v is not None}
+    # New columns sit between штат and the workload columns. Do not scan into operations.
+    stop_at = min(
+        [i for i in (fixed.get('load'), fixed.get('std_days'), fixed.get('days')) if i is not None]
+        or [n_cols]
+    )
+    if fixed.get('worked_bcode') is None or fixed.get('worked_bname') is None:
+        for idx in range(staff_idx + 1, stop_at):
+            if idx in assigned:
+                continue
+            nh = _header_key(header_row, sub_row, idx)
+            if not nh:
+                continue
+            if fixed.get('worked_bcode') is None and _is_branch_code_header(nh) and not _is_branch_name_header(nh):
+                fixed['worked_bcode'] = idx
+                assigned.add(idx)
+            elif fixed.get('worked_bname') is None and _is_branch_name_header(nh):
+                fixed['worked_bname'] = idx
+                assigned.add(idx)
+            if fixed.get('worked_bcode') is not None and fixed.get('worked_bname') is not None:
+                break
+    # User layout: the two columns immediately after штат, even if the header
+    # is only on the left cell of a merged «ходим ишлаган» group.
+    if fixed.get('worked_bcode') is None and fixed.get('worked_bname') is None:
+        code_idx, name_idx = staff_idx + 1, staff_idx + 2
+        if name_idx < n_cols and code_idx not in assigned and name_idx not in assigned:
+            code_h = _header_key(header_row, sub_row, code_idx)
+            name_h = _header_key(header_row, sub_row, name_idx)
+            group_h = _header_key(header_row, sub_row, staff_idx)
+            looks_worked = (
+                _is_worked_branch_header(code_h) or _is_worked_branch_header(name_h)
+                or _is_worked_branch_header(group_h)
+                or (_is_branch_code_header(code_h) and _is_branch_name_header(name_h))
+            )
+            if looks_worked:
+                fixed['worked_bcode'] = code_idx
+                fixed['worked_bname'] = name_idx
+
+
+def _branch_label(code: str, name: str) -> str:
+    code = (code or '').strip()
+    name = (name or '').strip()
+    if code and name:
+        return f"{code} - {name}"
+    return name or code
+
+
+def _branch_cell(value) -> str:
+    text = sval(value).strip()
+    return '' if text.lower() in _EMPTY_BRANCH else text
+
+
+def _apply_worked_branch(records: list) -> None:
+    """Operations and load belong to the BXM where the cashier actually worked.
+
+    Empty worked code and worked name mean the cashier did not move: branch stays
+    the home (штат) branch. Штат itself stays on the home branch.
+    """
+    catalog = {}
+    for r in records:
+        code = (r.get('home_branch_code') or '').strip()
+        if code and r.get('home_branch_name'):
+            catalog.setdefault(code, r['home_branch_name'])
+
+    for r in records:
+        worked_code = (r.get('worked_branch_code') or '').strip()
+        worked_name = (r.get('worked_branch_name') or '').strip()
+        if not worked_code and not worked_name:
+            r['worked_branch_code'] = None
+            r['worked_branch_name'] = None
+            r['branch_reassigned'] = False
+            continue
+        if worked_code and worked_code in catalog:
+            label = catalog[worked_code]
+        else:
+            # worked_branch_name may already be "code - name" from the row builder
+            raw_name = worked_name
+            if worked_code and raw_name.startswith(worked_code):
+                raw_name = raw_name[len(worked_code):].lstrip(' -')
+            label = _branch_label(worked_code, raw_name or worked_name)
+        r['worked_branch_code'] = worked_code or None
+        r['worked_branch_name'] = label
+        r['branch_code'] = worked_code or r.get('home_branch_code')
+        r['branch_name'] = label or r.get('home_branch_name') or ''
+        home_code = (r.get('home_branch_code') or '').strip()
+        home_name = clean_branch_name(r.get('home_branch_name') or '')
+        same = bool(
+            (worked_code and home_code and worked_code == home_code)
+            or (home_name and clean_branch_name(label) == home_name)
+        )
+        r['branch_reassigned'] = bool(label) and not same
+
+
 def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -> Dict[str, Any]:
     """Build a mapping of operation columns from the multi-row header."""
     header_row = all_rows[header_idx]
@@ -174,6 +302,10 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
             fixed.setdefault('fio', idx)
         elif any(k in nh for k in ('изох', 'izox', 'примечание', 'note', 'статус')):
             fixed.setdefault('note', idx)
+        elif _is_worked_branch_header(nh) and _is_branch_code_header(nh):
+            fixed.setdefault('worked_bcode', idx)
+        elif _is_worked_branch_header(nh) and _is_branch_name_header(nh):
+            fixed.setdefault('worked_bname', idx)
         elif any(k in nh for k in ('локалкод', 'мфо', 'mfo', 'кодфилиал', 'localcod')):
             fixed.setdefault('bcode', idx)
         elif any(k in nh for k in ('бхмноми', 'bhm', 'филиалноми', 'наименованиефилиал', 'bhmnomi')):
@@ -197,6 +329,10 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
         elif any(k in nh for k in ('ишлагакуни', 'ишлаганкуни', 'ishlagankuni', 'ishlagan')):
             fixed.setdefault('days', idx)
 
+    # Worked-branch columns must be recognised before discipline is guessed by position,
+    # otherwise a repeated «Локал код» after штат would be read as a reprimand.
+    _detect_worked_branch_columns(fixed, header_row, sub_row)
+
     # Positional auto-resolution if discipline columns are between bname and load
     # Exclude already-recognised columns (e.g. «Штатлари сони» = staff) so headcount
     # is never mistaken for a disciplinary reprimand.
@@ -215,7 +351,8 @@ def _build_op_column_map(all_rows: list, header_idx: int, sub_header_idx: int) -
     # unread, so a changed layout is rejected instead of silently mixing columns.
     if 0 not in fixed.values():
         fixed.setdefault('num', 0)
-    for key in ('num', 'tab', 'pos', 'fio', 'note', 'bcode', 'bname', 'staff', 'disc_type',
+    for key in ('num', 'tab', 'pos', 'fio', 'note', 'bcode', 'bname', 'staff',
+                'worked_bcode', 'worked_bname', 'disc_type',
                 'disc_date_order', 'disc_reason', 'load', 'std_days', 'days'):
         fixed.setdefault(key, None)
 
@@ -325,8 +462,10 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
         tab_num = sval(get(fx['tab'])) or sval(get(fx['num']))
         pos = sval(get(fx['pos']))
         note = sval(get(fx['note'])) if fx.get('note') is not None else ''
-        bcode = sval(get(fx['bcode'])) if fx.get('bcode') is not None else ''
-        bname = sval(get(fx['bname'])) if fx.get('bname') is not None else ''
+        bcode = _branch_cell(get(fx['bcode'])) if fx.get('bcode') is not None else ''
+        bname = _branch_cell(get(fx['bname'])) if fx.get('bname') is not None else ''
+        worked_bcode = _branch_cell(get(fx['worked_bcode'])) if fx.get('worked_bcode') is not None else ''
+        worked_bname = _branch_cell(get(fx['worked_bname'])) if fx.get('worked_bname') is not None else ''
         staff_raw = num(get(fx['staff'])) if fx.get('staff') is not None else 0.0
         staff_count = int(round(staff_raw)) if staff_raw > 0 else 0
 
@@ -348,14 +487,7 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
         std_days = num(get(fx.get('std_days')))
         days_worked = num(get(fx['days'])) or std_days
 
-        if bcode and bname:
-            branch_str = f"{bcode} - {bname}"
-        elif bname:
-            branch_str = bname
-        elif bcode:
-            branch_str = bcode
-        else:
-            branch_str = ''
+        branch_str = _branch_label(bcode, bname)
 
         hr = parse_hr_status(note, pos, name)
 
@@ -410,6 +542,11 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
             'std_days': std_days,
             'branch_name': branch_str,
             'branch_code': bcode or None,
+            'home_branch_name': branch_str,
+            'home_branch_code': bcode or None,
+            'worked_branch_name': worked_bname or None,
+            'worked_branch_code': worked_bcode or None,
+            'branch_reassigned': False,
             'staff_count': staff_count,
             'raw_note': note,
             'hr_status_code': hr['status_code'],
@@ -485,6 +622,9 @@ def parse_cashiers_xlsx(path: str | Path) -> dict:
                 abs_r['hr_status_label'] = '🟣 В декрете (без замены!)'
             elif abs_r['hr_status_code'] == 'vacation':
                 abs_r['hr_status_label'] = '🔵 В отпуске (без замены!)'
+
+    # Pair replacements on the home branch first, then move ops/load to the worked BXM.
+    _apply_worked_branch(records)
 
     return {
         'records': records,

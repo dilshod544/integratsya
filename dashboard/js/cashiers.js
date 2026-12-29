@@ -708,6 +708,7 @@
             <td>
               <b>${escapeHtml(x.position || '—')}</b>
               <br><span style="font-size:11px;font-weight:700;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;padding:2px 7px;border-radius:6px;display:inline-block;margin-top:3px">🏛️ ${escapeHtml(cleanBranchName(x.branch_name))}</span>
+              ${x.branch_reassigned ? `<br><small class="muted" style="font-size:11px">Штат: ${escapeHtml(cleanBranchName(x.home_branch_name))}</small>` : ''}
             </td>
             <td><b>${nf.format(x.days_worked)} дн.</b> <small class="muted">(${x.days_worked_pct}%)</small></td>
             <td>
@@ -738,7 +739,8 @@
         // --- Header Info ---
         document.getElementById('m-name').textContent = x.full_name;
         document.getElementById('m-pos').textContent = x.position || 'Должность не указана';
-        document.getElementById('m-branch-str').textContent = '🏛️ Филиал / БХМ: ' + cleanBranchName(x.branch_name);
+        document.getElementById('m-branch-str').textContent = '🏛️ Филиал / БХМ: ' + cleanBranchName(x.branch_name)
+          + (x.branch_reassigned ? ' · Штат: ' + cleanBranchName(x.home_branch_name) : '');
         document.getElementById('m-meta').textContent = `Табель №: ${x.tab_number || '—'} · Сотрудник №: ${x.employee_number || '—'}`;
 
         // --- Role Badge ---

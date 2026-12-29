@@ -577,6 +577,10 @@
         <!-- Meta Grid -->
         <div class="hero-meta-grid">
           <div class="meta-item">
+            <span class="meta-label">Ишлаган БХМ</span>
+            <span class="meta-val" id="meta-worked-branch">—</span>
+          </div>
+          <div class="meta-item">
             <span class="meta-label">Табельный номер</span>
             <span class="meta-val" id="meta-tab">—</span>
           </div>
@@ -823,6 +827,7 @@
       }
 
       // Meta Grid
+      document.getElementById('meta-worked-branch').textContent = cleanBranchName(x.branch_name) || 'Не указан';
       document.getElementById('meta-tab').textContent = x.tab_number || '—';
       document.getElementById('meta-emp').textContent = x.employee_number || '—';
       document.getElementById('meta-pos').textContent = x.position || '—';
@@ -867,8 +872,8 @@
           <td><b>${escapeHtml(x.hr_status_label || '🟢 Работает')}</b></td>
         </tr>
         <tr>
-          <th>Филиал / ЦБУ</th>
-          <td>${escapeHtml(cleanBranchName(x.branch_name) || 'Не указан')}</td>
+          <th>Штат БХМ</th>
+          <td>${escapeHtml(cleanBranchName(x.home_branch_name || x.branch_name) || 'Не указан')}</td>
         </tr>
         <tr>
           <th>Отработанное время</th>

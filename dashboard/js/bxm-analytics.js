@@ -9,6 +9,7 @@
   let selectedBranch = params.get('branch') || '';
   let searchQ = '';
   let onlyTop10 = false;
+  let statusFilter = '';
   let allStats = [];
   let detailCats = [];
   let detailCashiers = [];
@@ -93,7 +94,44 @@
     const q = searchQ.trim().toLowerCase();
     if (q) rows = rows.filter((b) => String(b.branch_name || '').toLowerCase().includes(q));
     if (onlyTop10) rows = rows.slice(0, 10);
+    if (statusFilter) rows = rows.filter((b) => b.load_status === statusFilter);
     return rows;
+  }
+
+  function loadText(b) {
+    if (!b || !b.load_measured) return '—';
+    return `${nf1.format(b.avg_load_percent)}%`;
+  }
+
+  function statusPill(b) {
+    const st = b.load_status || 'unknown';
+    return `<span class="status-pill ${esc(st)}">${esc(b.load_status_label || 'Нет данных')}</span>`;
+  }
+
+  function shortAdvice(b) {
+    if (Number(b.staff_cut) > 0) return `Ориентир: проверить сокращение на ${nf.format(b.staff_cut)}`;
+    if ((b.load_status || 'unknown') === 'unknown') return 'Нагрузка не рассчитана. Сокращение не предлагается.';
+    if (b.load_status === 'low') return 'Нагрузка ниже 60%. Сокращение не рассчитано.';
+    return '';
+  }
+
+  function staffCell(b) {
+    const cashiers = nf.format(b.cashiers || 0);
+    if (Number(b.staff_count) > 0) {
+      return `${cashiers} <span style="color:#64748b;font-weight:600">/ ${nf.format(b.staff_count)}</span>`;
+    }
+    return cashiers;
+  }
+
+  function renderBands() {
+    const counts = { good: 0, normal: 0, low: 0, unknown: 0 };
+    allStats.forEach((b) => { counts[b.load_status] = (counts[b.load_status] || 0) + 1; });
+    ['good', 'normal', 'low', 'unknown'].forEach((k) => {
+      if ($(`band-${k}`)) $(`band-${k}`).textContent = nf.format(counts[k] || 0);
+    });
+    document.querySelectorAll('.load-band').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.status === statusFilter);
+    });
   }
 
   function renderList() {
@@ -103,7 +141,7 @@
       : 'Филиалы по операциям (убывание)';
     const body = $('rows');
     if (!rows.length) {
-      body.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:#64748b">Филиаллар топилмади</td></tr>`;
+      body.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:40px;color:#64748b">Филиаллар топилмади</td></tr>`;
       return;
     }
     const mode = roleMode();
@@ -126,16 +164,19 @@
       return `
         <tr class="bxm-row" data-branch="${esc(b.branch_name)}">
           <td style="color:#64748b;font-weight:700">${i + 1}</td>
-          <td>
+          <td class="branch-cell">
             <div style="font-weight:800;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <span>${esc(b.branch_name)}</span>
               ${b.is_24_7 ? '<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:800;background:#e0f2fe;color:#0369a1;border:1px solid #7dd3fc">24/7</span>' : ''}
             </div>
-            <small style="color:#64748b">ср. ${nf.format(b.avg_per_cashier || 0)} опер./кассир${b.avg_load_percent != null ? ` · нагрузка ${nf1.format(b.avg_load_percent)}%` : ''}</small>
+            <small style="color:#64748b">ср. ${nf.format(b.avg_per_cashier || 0)} опер./кассир · работают ${nf.format(b.working_cashiers || 0)}</small>
+            ${shortAdvice(b) ? `<span class="branch-advice">${esc(shortAdvice(b))}</span>` : ''}
           </td>
           <td style="min-width:170px">${channelCell}</td>
-          <td style="font-weight:750">${nf.format(b.cashiers || 0)}${(b.staff_count != null && Number(b.staff_count) > 0) ? ` <span style="color:#64748b;font-weight:600">/ ${nf.format(b.staff_count)}</span>` : ''}</td>
+          <td style="font-weight:750">${staffCell(b)}</td>
           <td style="font-weight:850;font-size:15px">${nf.format(b.operations || 0)}</td>
+          <td style="font-weight:850">${loadText(b)}</td>
+          <td>${statusPill(b)}</td>
           <td style="font-weight:750;color:#0f766e">${(b.pct || 0).toLocaleString('ru-RU')}%</td>
           <td style="color:#2563eb;font-weight:800;white-space:nowrap">Открыть →</td>
         </tr>`;
@@ -209,8 +250,13 @@
     $('d-share').textContent = meta ? `${(meta.pct || 0).toLocaleString('ru-RU')}% от всей сети` : '—';
     if (meta) {
       const staff = meta.staff_count != null ? Number(meta.staff_count) : null;
-      $('d-cash').textContent = staff != null && staff > 0 ? nf.format(staff) : '—';
-      $('d-avg').textContent = `кассиров: ${nf.format(meta.cashiers || 0)} · ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`;
+      if (staff != null && staff > 0) {
+        $('d-cash').textContent = nf.format(staff);
+        $('d-avg').textContent = `кассиров: ${nf.format(meta.cashiers || 0)} · ср. ${nf.format(meta.avg_per_cashier || 0)} опер./кассир`;
+      } else {
+        $('d-cash').textContent = nf.format(meta.cashiers || 0);
+        $('d-avg').textContent = 'штат в файле не указан';
+      }
     } else {
       $('d-cash').textContent = '—';
       $('d-avg').textContent = '—';
@@ -227,14 +273,20 @@
     const working = s.working_cashiers ?? '—';
     const total = s.cashiers ?? detailCashiers.length;
     const staff = s.staff_slots != null ? s.staff_slots : (s.staff_count != null ? s.staff_count : null);
-    $('d-cash').textContent = staff != null && Number(staff) > 0 ? nf.format(staff) : '—';
-    $('d-avg').textContent = `кассиров: ${nf.format(total)} · работают: ${nf.format(working)}`;
+    if (staff != null && Number(staff) > 0) {
+      $('d-cash').textContent = nf.format(staff);
+      $('d-avg').textContent = `кассиров: ${nf.format(total)} · работают: ${nf.format(working)}`;
+    } else {
+      $('d-cash').textContent = nf.format(total);
+      $('d-avg').textContent = `штат в файле не указан · работают: ${nf.format(working)}`;
+    }
 
-    const load = s.avg_load_percent;
-    $('d-load').textContent = load != null ? `${nf1.format(load)}%` : '—';
-    $('d-load-hint').textContent = load >= 120
-      ? 'высокая нагрузка'
-      : load >= 80 ? 'в норме' : 'ниже нормы / мало данных';
+    const meta = allStats.find((b) => b.branch_name === selectedBranch) || {};
+    const measured = Boolean(meta.load_measured);
+    $('d-load').textContent = measured ? `${nf1.format(meta.avg_load_percent)}%` : '—';
+    $('d-load-hint').textContent = meta.load_status_label || 'нет данных';
+    if ($('d-advice-status')) $('d-advice-status').textContent = meta.load_status_label || '—';
+    if ($('d-advice-text')) $('d-advice-text').textContent = meta.staff_advice || '—';
 
     $('d-hours').textContent = s.hours != null ? nf1.format(s.hours) : '—';
     $('d-sec').textContent = s.avg_seconds_per_operation
@@ -394,7 +446,7 @@
           if (mode === 'back') {
             return `<tr${rowAttr}>
               <td style="color:#64748b">${i + 1}</td>
-              <td style="font-weight:800">${esc(x.full_name || '—')}</td>
+              <td style="font-weight:800">${esc(x.full_name || '—')}${x.branch_reassigned ? `<div style="font-weight:600;color:#64748b;font-size:11px">Штат: ${esc(x.home_branch_name || '')}</div>` : ''}</td>
               <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
               <td style="color:#7c3aed;font-weight:850">${nf.format(x.bek_count || 0)}</td>
               <td style="font-weight:750">${(x.load_percent || 0).toLocaleString('ru-RU')}%</td>
@@ -403,7 +455,7 @@
           if (mode === 'front') {
             return `<tr${rowAttr}>
               <td style="color:#64748b">${i + 1}</td>
-              <td style="font-weight:800">${esc(x.full_name || '—')}</td>
+              <td style="font-weight:800">${esc(x.full_name || '—')}${x.branch_reassigned ? `<div style="font-weight:600;color:#64748b;font-size:11px">Штат: ${esc(x.home_branch_name || '')}</div>` : ''}</td>
               <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
               <td style="color:#2563eb;font-weight:850">${nf.format(x.front_count || 0)}</td>
               <td style="font-weight:750">${(x.load_percent || 0).toLocaleString('ru-RU')}%</td>
@@ -411,7 +463,7 @@
           }
           return `<tr${rowAttr}>
             <td style="color:#64748b">${i + 1}</td>
-            <td style="font-weight:800">${esc(x.full_name || '—')}</td>
+            <td style="font-weight:800">${esc(x.full_name || '—')}${x.branch_reassigned ? `<div style="font-weight:600;color:#64748b;font-size:11px">Штат: ${esc(x.home_branch_name || '')}</div>` : ''}</td>
             <td><div>${esc(x.position || '—')}</div><small style="color:#64748b">${esc(x.hr_status_label || '')}</small></td>
             <td style="font-weight:850">${nf.format(x.operations_count || 0)}</td>
             <td style="color:#7c3aed;font-weight:750">${nf.format(x.bek_count || 0)}</td>
@@ -589,6 +641,7 @@
     $('notice-text').textContent =
       `${d.import.period_label} · ${d.import.filename} · ${nf.format(allStats.length)} БХМ · ${nf.format(opsTotal)} опер.${roleHint}`;
 
+    renderBands();
     renderList();
     if (selectedBranch) await openBranch(selectedBranch);
     else showView('list');
@@ -615,12 +668,24 @@
   });
   $('chip-all').addEventListener('click', () => {
     onlyTop10 = false;
+    statusFilter = '';
     $('chip-all').classList.add('active');
     $('chip-top10').classList.remove('active');
+    renderBands();
     renderList();
   });
+  document.querySelectorAll('.load-band').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      statusFilter = statusFilter === btn.dataset.status ? '' : btn.dataset.status;
+      onlyTop10 = false;
+      $('chip-all').classList.add('active');
+      $('chip-top10').classList.remove('active');
+      renderBands();
+      renderList();
+    });
+  });
   $('btn-excel-list').addEventListener('click', () => downloadExcel('bxm'));
-  $('btn-excel-header').addEventListener('click', () => downloadExcel(selectedBranch ? 'all' : 'bxm', selectedBranch || null));
+  $('btn-excel-header').addEventListener('click', () => downloadExcel('all', selectedBranch || null));
   $('btn-excel-branch').addEventListener('click', () => downloadExcel('all', selectedBranch));
   document.querySelectorAll('#cats-tabs .pill-btn').forEach((b) => {
     b.addEventListener('click', () => setCatsView(b.dataset.cats));
