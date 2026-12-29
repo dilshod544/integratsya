@@ -65,7 +65,7 @@ DATABASE_URL=postgresql://user:pass@host:5432/db ./run.sh
 | [`/dashboard/atm-monitor.html`](dashboard/atm-monitor.html) | Менеджер банкоматов (сборщик BTech) |
 | [`/dashboard/data-console.html`](dashboard/data-console.html) | Модуль данных: таблицы, полнота, догрузка |
 | [`/dashboard/incassation-plan.html`](dashboard/incassation-plan.html) | План инкассаций (срочность 1–10, рейсы) |
-| [`/dashboard/savings.html`](dashboard/savings.html) | Экономия: факт банка vs рекомендации + ИИ |
+| [`/dashboard/savings.html`](dashboard/savings.html) | Экономия: факт банка vs рекомендации |
 | [`/dashboard/bxm-analytics.html`](dashboard/bxm-analytics.html) | Аналитика БХМ (кассиры), Excel |
 | [`/dashboard/cashiers.html`](dashboard/cashiers.html) | Аналитика кассиров |
 | [`/dashboard/import.html`](dashboard/import.html) | Центр импорта |
@@ -186,7 +186,7 @@ tests/               # pytest → bank_intelligence_test
 | `ATM_COLLECTOR` / `ATM_FORECAST` | `1` | Сборщик / прогноз |
 | `LOW_CASH_PCT` / `WARNING_CASH_PCT` | `0.20` / `0.40` | Пороги наличных |
 | `DEFAULT_CAPACITY` | `400000000` | Ёмкость ATM, UZS |
-| `OPENROUTER_API_KEY` | — | ИИ на странице экономии |
+| `OPENROUTER_API_KEY` | — | ИИ-помощник на всех страницах; без ключа выключен |
 
 Доля дохода со снятия: параметр **`withdrawal_income_pct`** в UI «Экономия» (если пусто → 1%).
 
@@ -226,8 +226,14 @@ pytest
 
 ---
 
-## ИИ-помощник (страница «Экономия»)
+## ИИ-помощник
 
-На `/dashboard/savings.html` в модель уходят только обезличенные плейсхолдеры; числа подставляет браузер.
+Чат на всех страницах (`GLM 5.3` через OpenRouter, провайдер Relace с нулевым хранением). Отвечает по данным сайта, готовит Excel и маршрутные листы, открывает страницы.
 
-Нужен ключ: `OPENROUTER_API_KEY` в `.env`.
+- **Данные уходят во внешнюю модель.** Только поля из белого списка `api/core/ai_data.py` и только нужный для вопроса срез.
+- **Скрываются** ФИО, логины, телефоны, почта, номера карт и пароли (`api/core/ai_privacy.py`): в модель идут псевдонимы, имена подставляет сервер.
+- **Права:** нужен доступ «ИИ-помощник» в админке (у администратора есть всегда). ИИ видит только разделы, открытые самому пользователю.
+- **Изменения** (принять план, пересчитать) — только после кнопки «Подтвердить».
+- **Журнал** вопросов: таблица `ai_requests`.
+
+Нужен ключ: `OPENROUTER_API_KEY` в `.env`. Без него помощник выключен.

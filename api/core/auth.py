@@ -129,6 +129,18 @@ PAGE_DEFINITIONS: List[Dict[str, Any]] = [
         "html": ["/dashboard/cashiers.html", "/dashboard/cashier-detail.html", "/dashboard/bxm-analytics.html"],
         "api_prefixes": ["/api/cashiers"],
     },
+    # ── ИИ: видит только те разделы, которые открыты самому пользователю ──
+    {
+        "key": "ai_assistant",
+        "label": "ИИ-помощник",
+        "hint": "Чат на всех страницах. Данные из разрешённых пользователю разделов уходят во внешнюю модель (ФИО скрыты)",
+        "group": "ai",
+        "group_label": "ИИ",
+        "parent": None,
+        "kind": "home_card",
+        "html": [],
+        "api_prefixes": ["/api/ai"],
+    },
     # ── Импорты (выдаются отдельно в админке, без смены пароля) ──
     {
         "key": "import_hub",

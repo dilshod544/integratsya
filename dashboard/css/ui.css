@@ -171,3 +171,6 @@ table.data tr.clickable:hover td { background: #f8faff !important; }
 }
 [style*="text-transform:uppercase"], [style*="text-transform: uppercase"] { font-size: 12px !important; }
 .route-panel h3 { font-size: 13px !important; color: var(--ui-text) !important; }
+
+/* Поле с иконкой слева: общий отступ полей не должен затирать место под неё */
+#left-search-input { padding-left: 34px !important; }
