@@ -41,7 +41,7 @@ MAX_HISTORY = 16
 MAX_MESSAGE_CHARS = 4000
 MAX_ROUNDS = 8                         # сколько раз модель может сходить за данными
 MAX_TOOL_CHARS = 24_000
-TIMEOUT = (6, 120)
+TIMEOUT = (4, 120)          # соединение, ответ: недоступный путь отсекается быстро
 RATE_LIMIT, RATE_WINDOW_S = 20, 60
 
 _TASHKENT = timezone(timedelta(hours=5))
@@ -260,28 +260,55 @@ def run_tool(user: Dict[str, Any], masker: Masker, name: str, args: Dict[str, An
 # OpenRouter
 # ═══════════════════════════════════════════════════════════
 
-_proxy_ok: Optional[str] = None        # прокси, через который получилось в прошлый раз
+_UNKNOWN = "?"
+_route: Optional[str] = _UNKNOWN       # путь, который сработал последним: адрес прокси или None (напрямую)
+
+
+def _why(e: requests.RequestException, proxy: Optional[str]) -> str:
+    """Причина обрыва простыми словами. Текст исключения пользователю не показываем."""
+    text = str(e)
+    refused = re.search(r"Tunnel connection failed: (\d{3})", text)
+    if refused:
+        code = refused.group(1)
+        if code == "407":
+            return "прокси требует логин и пароль (407)"
+        if code == "403":
+            return "прокси запрещает openrouter.ai (403), попросите IT открыть этот адрес"
+        return f"прокси не смог открыть openrouter.ai ({code})"
+    if isinstance(e, requests.exceptions.SSLError):
+        return "сеть подменяет сертификат openrouter.ai, попросите IT исключить этот адрес из проверки"
+    if isinstance(e, requests.exceptions.Timeout) or "timed out" in text:
+        return "прокси не отвечает" if proxy else "нет выхода в интернет (соединение не открылось)"
+    if "NameResolution" in text or "getaddrinfo" in text or "nodename" in text:
+        return "адрес не найден (DNS)"
+    return "прокси недоступен" if proxy else "соединение не установлено"
 
 
 def _post(payload: Dict[str, Any], key: str) -> requests.Response:
-    """Напрямую, а если сети наружу нет — через прокси банка (как маршруты)."""
-    global _proxy_ok
+    """Сначала через прокси банка, затем напрямую. Сработавший путь запоминаем."""
+    global _route
     from .incassation_router import BANK_PROXY
-    routes = [None, BANK_PROXY or None]
-    if _proxy_ok:
-        routes.reverse()
+    routes: List[Optional[str]] = [BANK_PROXY or None, None]
+    if _route != _UNKNOWN:
+        routes.insert(0, _route)
+    failed: List[str] = []
     for proxy in dict.fromkeys(routes):
+        began = time.monotonic()
         try:
             resp = requests.post(OPENROUTER_URL, json=payload, timeout=TIMEOUT,
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                                  proxies={"https": proxy} if proxy else None)
-            _proxy_ok = proxy
+            _route = proxy
             return resp
-        except requests.exceptions.ReadTimeout:
-            raise AIError(504, "ИИ отвечает слишком долго. Попробуйте ещё раз или задайте вопрос проще.") from None
-        except requests.RequestException as e:   # соединение не открылось — запрос не ушёл
-            log.warning("ИИ: OpenRouter недоступен %s: %s", "через прокси" if proxy else "напрямую", type(e).__name__)
-    raise AIError(502, "Нет связи с OpenRouter ни напрямую, ни через прокси банка.")
+        except requests.RequestException as e:
+            # Молчащий прокси тоже даёт ReadTimeout, но сразу: туннель не открылся и запрос не ушёл.
+            if isinstance(e, requests.exceptions.ReadTimeout) and time.monotonic() - began >= TIMEOUT[1]:
+                raise AIError(504, "ИИ отвечает слишком долго. Попробуйте ещё раз или задайте вопрос проще.") from None
+            where = "через прокси банка" if proxy else "напрямую"
+            failed.append(f"{where}: {_why(e, proxy)}")
+            log.warning("ИИ: OpenRouter недоступен %s (%s)", failed[-1], type(e).__name__)
+    _route = _UNKNOWN
+    raise AIError(502, "Нет связи с OpenRouter: " + "; ".join(failed) + ".")
 
 
 def build_payload(messages: List[Dict[str, Any]], last_round: bool = False) -> Dict[str, Any]:
@@ -302,14 +329,23 @@ def _complete(messages: List[Dict[str, Any]], key: str, last_round: bool) -> Tup
     code = resp.status_code
     if code == 404:
         raise AIError(502, "Сейчас нет провайдера модели без хранения данных — запрос отклонён ради безопасности. Попробуйте позже.")
-    if code in (401, 403):
-        raise AIError(502, "OpenRouter не принял ключ OPENROUTER_API_KEY.")
+    if code == 401:
+        raise AIError(502, "OpenRouter не принял ключ (401): он неверный или удалён. Проверьте OPENROUTER_API_KEY в .env и перезапустите сервер.")
+    if code == 403:
+        # Не про сам ключ: исчерпан его лимит, запрет OpenRouter либо страница блокировки от прокси банка.
+        try:
+            from_openrouter = isinstance(resp.json().get("error"), dict)
+        except (ValueError, AttributeError):
+            from_openrouter = False
+        raise AIError(502, "OpenRouter отклонил запрос (403): проверьте лимит ключа и ограничения аккаунта на openrouter.ai." if from_openrouter
+                      else "Доступ к openrouter.ai закрыт (403): похоже, его блокирует прокси или сеть банка.")
     if code == 402:
         raise AIError(502, "На счёте OpenRouter закончились средства.")
     if code == 429:
         raise AIError(429, "Слишком много запросов к ИИ — подождите немного.")
     if not resp.ok:
-        raise AIError(502, f"OpenRouter вернул ошибку {code}.")
+        raise AIError(502, f"Сбой на стороне OpenRouter или модели ({code}). Попробуйте через минуту." if code >= 500
+                      else f"OpenRouter не принял запрос ({code}).")
     try:
         data = resp.json()
         return data["choices"][0]["message"], data.get("usage") or {}
@@ -409,6 +445,7 @@ def ask(user: Dict[str, Any], history: List[Dict[str, str]], page: Optional[Dict
             for call in calls[8:]:
                 messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": '{"error": "Не больше 8 вызовов за раз"}'})
     except AIError as e:
+        log.warning("ИИ: отказ %s — %s", e.status, e)
         yield {"type": "error", "status": e.status, "message": str(e)}
     except Exception:  # noqa: BLE001
         log.exception("ИИ: внутренняя ошибка")

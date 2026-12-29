@@ -29,7 +29,7 @@ def world(monkeypatch):
     monkeypatch.setattr(ai_privacy, "_load_people", lambda: {PERSON, OTHER, "Каримов", "Собирова"})
     ai_privacy.reset_cache()
     ai._hits.clear()
-    monkeypatch.setattr(ai, "_proxy_ok", None)
+    monkeypatch.setattr(ai, "_route", ai._UNKNOWN)
     monkeypatch.setattr(ai_data.DATASETS["atm_status"], "load", lambda p: STATUS)
     monkeypatch.setattr(ai_data.DATASETS["cashiers"], "load", lambda p: CASHIER_DATA)
     journal = []
@@ -226,6 +226,22 @@ def test_without_key_nothing_is_sent(world, monkeypatch):
     assert world.sent == []
 
 
+@pytest.mark.parametrize("code, body, expected", [
+    (401, {"error": {"message": "User not found."}}, "ключ (401)"),
+    (403, {"error": {"message": "Key limit exceeded"}}, "лимит ключа"),
+    (403, None, "прокси или сеть банка")])
+def test_refusals_are_told_apart(world, monkeypatch, code, body, expected):
+    class Refused:
+        status_code, ok = code, False
+
+        def json(self):
+            if body is None:
+                raise ValueError("html")
+            return body
+    monkeypatch.setattr(ai, "_post", lambda payload, key: Refused())
+    assert expected in _ask(ADMIN, "привет")[-1]["message"]
+
+
 def test_rate_limit(world):
     world.script += [{"content": "ок"}] * ai.RATE_LIMIT
     for _ in range(ai.RATE_LIMIT):
@@ -233,16 +249,44 @@ def test_rate_limit(world):
     assert _ask(ADMIN, "привет")[-1]["status"] == 429
 
 
-def test_proxy_is_used_when_direct_connection_fails(world, monkeypatch):
+def _network(monkeypatch, proxy_error=None, direct_error=None):
     used = []
 
     def post(url, json=None, headers=None, timeout=None, proxies=None):
-        used.append(proxies)
-        if not proxies:
-            raise ai.requests.ConnectionError("closed")
+        used.append("proxy" if proxies else "direct")
+        error = proxy_error if proxies else direct_error
+        if error:
+            raise error
         return "ok"
     monkeypatch.setattr(ai.requests, "post", post)
-    assert ai._post({}, "k") == "ok" and used[0] is None and used[1]["https"].startswith("http://")
+    return used
+
+
+def test_bank_proxy_goes_first_and_direct_is_the_fallback(world, monkeypatch):
+    used = _network(monkeypatch)
+    assert ai._post({}, "k") == "ok" and used == ["proxy"]
+    used = _network(monkeypatch, proxy_error=ai.requests.exceptions.ConnectTimeout("timed out"))
+    assert ai._post({}, "k") == "ok" and used == ["proxy", "direct"]
+    assert ai._post({}, "k") == "ok" and used == ["proxy", "direct", "direct"]      # рабочий путь запомнен
+
+
+@pytest.mark.parametrize("error, expected", [
+    (ai.requests.exceptions.ProxyError("Tunnel connection failed: 407 Proxy Authentication Required"), "логин и пароль (407)"),
+    (ai.requests.exceptions.ProxyError("Tunnel connection failed: 403 Forbidden"), "запрещает openrouter.ai (403)"),
+    (ai.requests.exceptions.SSLError("certificate verify failed"), "подменяет сертификат"),
+    (ai.requests.exceptions.ConnectTimeout("timed out"), "прокси не отвечает"),
+    (ai.requests.exceptions.ReadTimeout("read timed out"), "прокси не отвечает"),
+    (ai.requests.exceptions.ProxyError("Connection refused"), "прокси недоступен")])
+def test_network_failure_names_the_reason(world, monkeypatch, error, expected):
+    _network(monkeypatch, proxy_error=error, direct_error=ai.requests.exceptions.ConnectTimeout("timed out"))
+    message = _ask(ADMIN, "привет")[-1]["message"]
+    assert expected in message and "нет выхода в интернет" in message and "test-key" not in message
+
+
+def test_slow_answer_is_not_sent_twice(world, monkeypatch):
+    used = _network(monkeypatch, proxy_error=ai.requests.exceptions.ReadTimeout("read timed out"))
+    monkeypatch.setattr(ai, "TIMEOUT", (4, 0))
+    assert "слишком долго" in _ask(ADMIN, "привет")[-1]["message"] and used == ["proxy"]
 
 
 def test_journal_is_written_without_names(pg_db, monkeypatch):
