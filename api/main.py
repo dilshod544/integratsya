@@ -53,7 +53,6 @@ Docs: http://localhost:8080/docs
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import shutil
@@ -72,7 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # корень п�
 import uvicorn
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
@@ -83,7 +82,7 @@ import atm_monitor.db as atm_monitor_db
 import atm_monitor.forecast as atm_forecast
 import atm_monitor.history as atm_history
 import atm_monitor.scheduler as atm_collector
-from core import ai_assistant, ai_data, atm_analytics, atm_income, atm_live, auth, economics, savings
+from core import atm_analytics, atm_income, atm_live, auth, economics, savings
 from core import atm_abc, atm_branch_network, atm_encashments
 from core import dwh, dwh_sync
 from core import incassation_plan as inc_plan
@@ -1949,50 +1948,6 @@ def savings_summary_endpoint(days: int = Query(90, ge=7, le=730)):
 @app.get("/api/savings/cycles", summary="Циклы инкассации с оценкой (по банкомату или по сети)")
 def savings_cycles_endpoint(days: int = Query(90, ge=7, le=730), atm_id: Optional[int] = None):
     return {"cycles": savings.compute_cycles(days, atm_id)}
-
-
-class AIChatRequest(BaseModel):
-    messages: List[Dict[str, str]] = []
-    page: Dict[str, Optional[str]] = {}
-
-
-class AIExportRequest(BaseModel):
-    query: Dict[str, Any]
-
-
-def _ai_user(request: Request) -> Dict[str, Any]:
-    if AUTH_DISABLED:
-        return {"username": "local", "is_admin": True, "pages": []}
-    user = _current_user(request)
-    if not user:
-        raise HTTPException(401, "Не авторизован")
-    return user
-
-
-@app.get("/api/ai/status", summary="ИИ-помощник: подключён ли, какая модель")
-def ai_status(request: Request):
-    return {"enabled": bool(os.getenv("OPENROUTER_API_KEY", "").strip()), "model": ai_assistant.MODEL_LABEL,
-            "user": str(_ai_user(request).get("username") or "")}
-
-
-@app.post("/api/ai/chat", summary="ИИ-помощник по всему сайту: отвечает по данным разделов, доступных пользователю")
-def ai_chat(payload: AIChatRequest, request: Request):
-    """NDJSON: строки step (что смотрит ИИ), затем answer или error."""
-    user = _ai_user(request)
-    events = ai_assistant.ask(user, payload.messages, payload.page)
-    return StreamingResponse((json.dumps(e, ensure_ascii=False) + "\n" for e in events),
-                             media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
-
-
-@app.post("/api/ai/export", summary="Excel по запросу, который составил ИИ (собирается на сервере)")
-def ai_export(payload: AIExportRequest, request: Request):
-    try:
-        content, name = ai_data.export_xlsx(_ai_user(request), payload.query)
-    except ai_data.DataError as e:
-        raise HTTPException(400, str(e))
-    return Response(content=content,
-                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/settings/economics", summary="Экономические параметры банка (стоимость денег, выезда…)")

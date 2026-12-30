@@ -245,15 +245,6 @@
     }[c]));
   }
 
-  // ИИ-помощник на всех страницах: сам проверит право и подключение.
-  function loadAssistant() {
-    if (document.querySelector('script[data-ai-assistant]')) return;
-    const js = document.createElement('script');
-    js.src = '/dashboard/js/ai-assistant.js';
-    js.dataset.aiAssistant = '1';
-    document.body.appendChild(js);
-  }
-
   async function init() {
     let me;
     try {
@@ -265,7 +256,6 @@
       me = await res.json();
       if (me.auth_disabled) {
         window.CMAI_AUTH = { auth_disabled: true, is_admin: true, pages: [], canBranches: true, canVash: true };
-        loadAssistant();
         return;
       }
       if (me.must_change_password) {
@@ -286,7 +276,6 @@
     applyAnalyticsTabs(me);
     applyMapLayers(me);
     renderUserBadge(me);
-    if (me.is_admin || (me.pages || []).includes('ai_assistant')) loadAssistant();
   }
 
   if (document.readyState === 'loading') {

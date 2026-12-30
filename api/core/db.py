@@ -216,7 +216,6 @@ def _create_core_tables(conn: psycopg.Connection) -> None:
 def init_db() -> None:
     """Создаёт все таблицы (идемпотентно) и сеет справочники при первом запуске."""
     global _schema_ready
-    from .ai_assistant import create_ai_tables
     from .auth import create_auth_tables, write_admin_credentials
     from .branch_balance import create_branch_balance_tables
     from .cash_equipment import create_cash_equipment_tables
@@ -240,7 +239,6 @@ def init_db() -> None:
             create_ledger_vash_tables(conn)
             create_settings_tables(conn)
             create_route_tables(conn)
-            create_ai_tables(conn)
             seeded_password = create_auth_tables(conn)
             create_atm_monitor_schema(conn)
         # Файл с паролем пишется только после commit — иначе при откате он не совпал бы с базой.
@@ -250,9 +248,6 @@ def init_db() -> None:
         from .auth import sync_admin_password_from_env
 
         sync_admin_password_from_env()
-        from .ai_sql import setup_reader
-
-        setup_reader()          # после всех таблиц; неудача выключает только SQL для ИИ
         _schema_ready = True
     log.info("База данных инициализирована: %s", _safe_url())
 

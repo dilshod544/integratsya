@@ -65,7 +65,7 @@ DATABASE_URL=postgresql://user:pass@host:5432/db ./run.sh
 | [`/dashboard/atm-monitor.html`](dashboard/atm-monitor.html) | Менеджер банкоматов (сборщик BTech) |
 | [`/dashboard/data-console.html`](dashboard/data-console.html) | Модуль данных: таблицы, полнота, догрузка |
 | [`/dashboard/incassation-plan.html`](dashboard/incassation-plan.html) | План инкассаций (срочность 1–10, рейсы) |
-| [`/dashboard/savings.html`](dashboard/savings.html) | Экономия: факт банка vs рекомендации + ИИ |
+| [`/dashboard/savings.html`](dashboard/savings.html) | Экономия: факт банка vs рекомендации |
 | [`/dashboard/bxm-analytics.html`](dashboard/bxm-analytics.html) | Аналитика БХМ (кассиры), Excel |
 | [`/dashboard/cashiers.html`](dashboard/cashiers.html) | Аналитика кассиров |
 | [`/dashboard/import.html`](dashboard/import.html) | Центр импорта |
@@ -186,7 +186,6 @@ tests/               # pytest → bank_intelligence_test
 | `ATM_COLLECTOR` / `ATM_FORECAST` | `1` | Сборщик / прогноз |
 | `LOW_CASH_PCT` / `WARNING_CASH_PCT` | `0.20` / `0.40` | Пороги наличных |
 | `DEFAULT_CAPACITY` | `400000000` | Ёмкость ATM, UZS |
-| `OPENROUTER_API_KEY` | — | ИИ на странице экономии |
 
 Доля дохода со снятия: параметр **`withdrawal_income_pct`** в UI «Экономия» (если пусто → 1%).
 
@@ -223,11 +222,3 @@ pytest
 | Нет живых данных ATM | Войти в BTech (Модуль данных) или задать `AUTH_*` |
 | Доход пустой / старый `as_of` | Дождаться sync turnover; на проде база обычно полнее |
 | Чистая база | `dropdb bank_intelligence` — пересоздастся при старте |
-
----
-
-## ИИ-помощник (страница «Экономия»)
-
-На `/dashboard/savings.html` в модель уходят только обезличенные плейсхолдеры; числа подставляет браузер.
-
-Нужен ключ: `OPENROUTER_API_KEY` в `.env`.
